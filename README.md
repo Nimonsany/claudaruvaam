@@ -6,14 +6,13 @@ Full-stack multi-vendor e-commerce platform for Nepal.
 
 ## Current Progress
 
-Not yet compiled or run end to end: run `cargo build` first.
+The repository includes a Rust API, PostgreSQL schema/migrations, repeatable demo catalog,
+and a responsive storefront. The marketplace MVP supports browsing and search, registration
+and sign-in, a persistent browser cart, Cash on Delivery checkout, order history/cancellation,
+and seller shop, product, and order management.
 
-Done: schema, auth (register, login, me), auth guard, product list with filters and near-me,
-product detail, categories, seller shop and product management, Cash on Delivery checkout
-(one order per shop), order history, cancel, seller order status, demo seed.
-
-Remaining: Next.js frontend and Nepali UI, cart storage, eSewa and Khalti, reviews, wishlist,
-addresses, image upload endpoint, admin APIs, seller analytics, email, rate limiting, tests.
+eSewa/Khalti, reviews, wishlist, saved addresses, image uploads, admin workflows, seller
+analytics, email, and rate limiting are not part of this MVP.
 
 ## Tech Stack
 
@@ -21,15 +20,13 @@ addresses, image upload endpoint, admin APIs, seller analytics, email, rate limi
 |----------------|-------------------------------------|
 | Backend        | Rust + Axum                         |
 | Primary DB     | PostgreSQL 16                       |
-| Secondary DB   | MongoDB 7                           |
-| Cache/Session  | Redis 7                             |
 | Images         | Cloudinary                          |
-| Frontend       | Next.js 15 + TypeScript + Tailwind (coming) |
+| Frontend       | Static HTML, CSS, and JavaScript (no build step) |
 | Auth           | JWT + Argon2                        |
 
 ## Quick Start
 
-### 1. Start databases
+### 1. Start PostgreSQL
 ```bash
 cd docker
 docker compose up -d
@@ -43,16 +40,22 @@ cp .env.example .env
 
 # Set JWT_SECRET (32+ characters), e.g. with: openssl rand -hex 32
 
-# Run the API (migrations run automatically)
+# Run the API (schema, categories, and demo catalog migrations run automatically)
 cargo run
-
-# In another terminal, from the repo root: load demo data
-docker exec -i aruvaam-postgres psql -U aruvaam -d aruvaam < backend/seeds/demo.sql
 ```
 
 API will be available at: http://localhost:8080
 
-### 3. Test endpoints
+### 3. Start the storefront
+In another terminal, from the repository root:
+```bash
+python3 -m http.server 3000 --directory frontend
+```
+
+Open http://localhost:3000. The storefront expects the API at http://localhost:8080;
+set `window.ARUVAAM_API_URL` before `app.js` in `frontend/index.html` to use another API URL.
+
+### 4. Test endpoints
 ```bash
 # Health
 curl http://localhost:8080/health
@@ -89,7 +92,7 @@ aruvaam/
 │   │   └── main.rs
 │   ├── Cargo.toml
 │   └── .env.example
-├── frontend/                # Next.js (to be built)
+├── frontend/                # Responsive static storefront
 ├── docker/
 │   └── docker-compose.yml
 └── README.md

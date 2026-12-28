@@ -31,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Initialize database connections
     let state = init_state(config.clone()).await?;
-    tracing::info!("Database connections established (Postgres + MongoDB + Redis)");
+    tracing::info!("PostgreSQL connection established");
 
     sqlx::migrate!("./migrations").run(&state.db).await?;
 
