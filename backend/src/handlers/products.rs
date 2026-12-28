@@ -28,6 +28,7 @@ pub async fn to_responses(state: &AppState, products: Vec<Product>) -> Result<Ve
                 discount_percent,
                 stock: p.stock,
                 images: p.images,
+                is_active: p.is_active,
                 is_featured: p.is_featured,
                 rating: p.rating,
                 total_reviews: p.total_reviews,

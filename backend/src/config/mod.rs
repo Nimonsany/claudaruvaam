@@ -4,8 +4,6 @@ use dotenvy::dotenv;
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
-    pub mongodb_uri: String,
-    pub redis_url: String,
     pub jwt_secret: String,
     pub cloudinary_cloud_name: String,
     pub cloudinary_api_key: String,
@@ -22,10 +20,6 @@ impl Config {
         Self {
             database_url: env::var("DATABASE_URL")
                 .expect("DATABASE_URL must be set"),
-            mongodb_uri: env::var("MONGODB_URI")
-                .unwrap_or_else(|_| "mongodb://localhost:27017/aruvaam".to_string()),
-            redis_url: env::var("REDIS_URL")
-                .unwrap_or_else(|_| "redis://localhost:6379".to_string()),
             jwt_secret: env::var("JWT_SECRET")
                 .ok()
                 .filter(|s| s.len() >= 32)

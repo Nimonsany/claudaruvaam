@@ -41,6 +41,7 @@ pub struct ProductResponse {
     pub discount_percent: Option<i32>,
     pub stock: i32,
     pub images: Vec<String>,
+    pub is_active: bool,
     pub is_featured: bool,
     pub rating: Option<Decimal>,
     pub total_reviews: i32,
