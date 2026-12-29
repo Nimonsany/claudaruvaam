@@ -592,6 +592,7 @@ async function loadSeller() {
       api("/api/seller/products"),
       api("/api/seller/orders"),
     ]);
+    state.sellerProducts = products.data;
     $("#seller-products").innerHTML = products.data.length
       ? products.data.map((product) =>
           '<div class="seller-line"><div class="row" style="padding:0">' +
@@ -600,6 +601,9 @@ async function loadSeller() {
             '<div class="muted small">' + escapeHtml(product.category_name || "") +
               " · Stock " + product.stock + "</div>" +
             '<div class="price" style="font-size:17px">' + formatRs(product.price_paisa) + "</div>" +
+            (product.status === "active" || product.status === "draft"
+              ? '<button class="link-btn" type="button" data-action="edit-product" data-id="' + product.id + '">Edit</button> '
+              : "") +
             '<button class="link-btn" type="button" data-action="archive-product" data-id="' +
               product.id + '">Archive</button>' +
             (product.status === "archived" ? "" :
@@ -638,6 +642,56 @@ async function submitShop(event) {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
   }
+}
+
+function editProduct(id) {
+  const product = (state.sellerProducts || []).find((p) => p.id === id);
+  if (!product) return;
+  const option = (value, label, selected) =>
+    '<option value="' + value + '"' + (selected ? " selected" : "") + ">" + escapeHtml(label) + "</option>";
+  $("#modal-content").innerHTML = '<h2 id="modal-title">Edit product</h2><form id="edit-form" class="form">' +
+    '<label>Name <input id="edit-name" required minlength="2" maxlength="180"></label>' +
+    '<label>Category <select id="edit-category">' +
+      state.categories.map((c) => option(c.id, c.name, c.id === product.category_id)).join("") + "</select></label>" +
+    '<label>Description <textarea id="edit-description" rows="3" maxlength="5000"></textarea></label>' +
+    '<label>Price (Rs) <input id="edit-price" type="number" min="0" step="0.01" required></label>' +
+    '<label>Stock <input id="edit-stock" type="number" min="0" step="1" required></label>' +
+    '<label>Status <select id="edit-status">' + option("active", "Active", product.status === "active") +
+      option("draft", "Draft", product.status === "draft") + "</select></label>" +
+    '<p id="edit-error" class="error" role="alert" hidden></p>' +
+    '<button class="primary" type="submit">Save changes</button></form>';
+  // Set as values, so that typed text is never read as HTML or translated.
+  $("#edit-name").value = product.name;
+  $("#edit-description").value = product.description || "";
+  $("#edit-price").value = product.price_paisa / 100;
+  $("#edit-stock").value = product.stock;
+  $("#product-modal").hidden = false;
+  $("#edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await api("/api/seller/products/" + id, {
+        method: "PATCH",
+        body: {
+          name: $("#edit-name").value,
+          category_id: Number($("#edit-category").value),
+          description: $("#edit-description").value,
+          price_paisa: Math.round(Number($("#edit-price").value) * 100),
+          stock: Number($("#edit-stock").value),
+          status: $("#edit-status").value,
+        },
+      });
+      closeModal();
+      toast("Product updated");
+      loadSeller();
+      loadProducts();
+    } catch (err) {
+      $("#edit-error").textContent = err.message;
+      $("#edit-error").hidden = false;
+      button.disabled = false;
+    }
+  });
 }
 
 async function submitProduct(event) {
@@ -731,6 +785,7 @@ document.addEventListener("click", async (event) => {
       toast("Order cancelled");
       loadOrders();
     }
+    if (action === "edit-product") editProduct(id);
     if (action === "archive-product") {
       if (!confirm("Archive this product?")) return;
       await api("/api/seller/products/" + id, { method: "DELETE" });
@@ -770,11 +825,13 @@ $("#checkout-btn").addEventListener("click", () => navigate("checkout"));
 $("#auth-form").addEventListener("submit", submitAuth);
 $("#auth-toggle").addEventListener("click", () =>
   setAuthMode(state.authMode === "login" ? "register" : "login"));
-$("#logout-btn").addEventListener("click", () => {
+function signOut() {
   clearSession();
   toast("Signed out");
   navigate("home");
-});
+}
+$("#logout-btn").addEventListener("click", signOut);
+$("#account-logout-btn").addEventListener("click", signOut);
 $("#checkout-form").addEventListener("submit", placeOrder);
 $("#shop-form").addEventListener("submit", submitShop);
 $("#product-form").addEventListener("submit", submitProduct);

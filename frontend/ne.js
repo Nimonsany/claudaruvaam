@@ -163,6 +163,10 @@
     Earnings, payouts, returns, disputes, coupons and onboarding = आम्दानी, भुक्तानी, फिर्ता, विवाद, कुपन र दर्ता
     Seller earnings and operations = विक्रेताको आम्दानी र काम
     Add product = सामान थप्नुहोस्
+    Edit = सम्पादन
+    Edit product = सामान सम्पादन
+    Save changes = परिवर्तन सेभ गर्नुहोस्
+    Product updated = सामान अद्यावधिक भयो
     Name = नाम
     Price (Rs) = मूल्य (रु)
     Stock = स्टक

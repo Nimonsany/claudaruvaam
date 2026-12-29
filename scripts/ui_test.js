@@ -58,6 +58,18 @@ const { chromium } = require("playwright");
   }), saved);
   if (width !== 300) errors.push("uploaded photo does not display: " + width);
 
+  // The seller changes price, stock and description.
+  await page.locator("#seller-products [data-action=edit-product]").first().click();
+  await page.fill("#edit-price", "125.50");
+  await page.fill("#edit-stock", "7");
+  await page.fill("#edit-description", "<b>Fresh</b> stock");
+  await page.click("#edit-form button[type=submit]");
+  await page.locator("#seller-products", { hasText: "Stock 7" }).waitFor();
+  const edited = await page.evaluate(() => api("/api/seller/products").then((d) => d.data[0]));
+  if (edited.price_paisa !== 12550 || edited.description !== "<b>Fresh</b> stock" || edited.image_url !== saved) {
+    errors.push("edit not saved: " + JSON.stringify(edited));
+  }
+
   // In Nepali, report any English left on the screens shoppers and sellers use.
   await page.click("#lang-btn");
   const leftover = new Set();
@@ -84,6 +96,12 @@ const { chromium } = require("playwright");
   await page.fill("#reset-password", "password12345");
   await page.click("#reset-form button[type=submit]");
   await page.getByText("रिसेट लिङ्क गलत वा म्याद सकिएको छ").waitFor();
+
+  // A signed-in user can sign out using only the menu.
+  await page.locator("#product-modal [data-close-modal]").last().click();
+  await page.click("#account-btn");
+  await page.click("#account-logout-btn");
+  await page.waitForFunction(() => !sessionStorage.getItem("aruvaam_token"));
   await browser.close();
   if (errors.length) { console.error(errors); process.exit(1); }
   console.log("UI PASS");
