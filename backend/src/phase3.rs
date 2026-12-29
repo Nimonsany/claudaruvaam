@@ -285,7 +285,7 @@ pub async fn bootstrap_admin(pool: &PgPool, config: &Config) -> ApiResult<()> {
         .fetch_optional(pool)
         .await?;
     if let Some(id) = existing {
-        sqlx::query("UPDATE users SET role = 'admin', status = 'active', password_hash = $2 WHERE id = $1")
+        sqlx::query("UPDATE users SET role = 'admin', status = 'active', password_hash = CASE WHEN role = 'admin' THEN password_hash ELSE $2 END WHERE id = $1")
             .bind(id)
             .bind(hash_password(password)?)
             .execute(pool)
