@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EcomAruvaam - Nepal Marketplace</title>
+  <meta name="description" content="Shop from Nepali sellers on Aruvaam. Cash on Delivery, eSewa and Khalti available.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="Aruvaam home">
+      <span class="brand-mark">A</span>
+      <span>Ecom<strong>Aruvaam</strong></span>
+    </a>
+    <div class="deliver">
+      <span>Deliver to</span>
+      <strong>Bharatpur</strong>
+    </div>
+    <form id="search-form" class="search" role="search">
+      <label class="sr-only" for="search-input">Search products</label>
+      <input id="search-input" type="search" placeholder="Search honey, topi, earbuds..." autocomplete="off">
+      <button type="submit">Search</button>
+    </form>
+    <nav class="topnav" aria-label="Account">
+      <button id="account-btn" class="nav-btn" type="button">
+        <span id="account-greeting">Hello, shopper</span>
+        <strong id="account-action">Sign in</strong>
+      </button>
+      <button id="orders-btn" class="nav-btn" type="button">
+        <span>Returns</span><strong>&amp; Orders</strong>
+      </button>
+      <button id="seller-btn" class="nav-btn" type="button">
+        <span>Sell on</span><strong>Aruvaam</strong>
+      </button>
+      <button id="wishlist-btn" class="nav-btn" type="button"><span>Saved</span><strong>Wishlist</strong></button>
+      <button id="notifications-btn" class="nav-btn" type="button"><span>Updates</span><strong>Notifications</strong></button>
+      <button id="admin-btn" class="nav-btn" type="button" hidden><span>Staff</span><strong>Admin</strong></button>
+      <button id="cart-btn" class="nav-btn cart-btn" type="button">
+        <strong>Cart (<span id="cart-count">0</span>)</strong>
+      </button>
+    </nav>
+  </header>
+
+  <div class="category-bar">
+    <div id="category-chips" class="chips" aria-label="Categories"></div>
+    <label class="sort-label">Sort
+      <select id="sort-select">
+        <option value="newest">Newest</option>
+        <option value="price_asc">Price: low to high</option>
+        <option value="price_desc">Price: high to low</option>
+      </select>
+    </label>
+  </div>
+
+  <main>
+    <section id="view-home" class="view">
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Nepal marketplace</p>
+          <h1>Local sellers. Honest prices. Cash on Delivery.</h1>
+          <p>Browse real products from Nepali shops, place one checkout, and pay by Cash on Delivery, eSewa, or Khalti.</p>
+        </div>
+        <div class="hero-card">
+          <strong>How it works</strong>
+          <ol>
+            <li>Add products from any seller</li>
+            <li>Checkout once with your delivery address</li>
+            <li>Each seller confirms and ships their part</li>
+          </ol>
+        </div>
+      </div>
+      <div class="section-head">
+        <h2 id="products-title">Products</h2>
+        <span id="products-meta" class="muted"></span>
+      </div>
+      <div id="products-state" class="state" hidden></div>
+      <div id="product-grid" class="grid"></div>
+    </section>
+
+    <section id="view-auth" class="view narrow" hidden>
+      <h1 id="auth-title">Sign in</h1>
+      <form id="auth-form" class="card form">
+        <label id="auth-name-wrap" hidden>Full name
+          <input id="auth-name" autocomplete="name">
+        </label>
+        <label>Email
+          <input id="auth-email" type="email" required autocomplete="email">
+        </label>
+        <label>Password
+          <input id="auth-password" type="password" required minlength="8" autocomplete="current-password">
+        </label>
+        <label id="auth-type-wrap" hidden>Account type
+          <select id="auth-type">
+            <option value="customer">Customer</option>
+            <option value="seller">Seller</option>
+          </select>
+        </label>
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <button id="auth-submit" class="primary" type="submit">Sign in</button>
+        <button id="auth-toggle" class="link-btn" type="button">New to Aruvaam? Create account</button>
+      </form>
+      <button id="logout-btn" class="danger-outline" type="button" hidden>Sign out</button>
+    </section>
+
+    <section id="view-cart" class="view" hidden>
+      <h1>Your cart</h1>
+      <div id="cart-state" class="state" hidden></div>
+      <div class="two-col">
+        <div id="cart-items" class="stack"></div>
+        <aside class="card summary">
+          <h2>Summary</h2>
+          <div class="row"><span>Subtotal</span><strong id="cart-subtotal">Rs 0</strong></div>
+          <div class="row"><span>Delivery</span><span>Calculated at checkout</span></div>
+          <button id="checkout-btn" class="primary" type="button">Proceed to checkout</button>
+          <p class="muted small">Prices and stock are rechecked by the server when you place the order.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="view-checkout" class="view narrow" hidden>
+      <h1>Checkout</h1>
+      <form id="checkout-form" class="card form">
+        <h2>Delivery address</h2>
+        <label>Full name <input id="co-name" required autocomplete="name"></label>
+        <label>Phone <input id="co-phone" required autocomplete="tel" placeholder="98XXXXXXXX"></label>
+        <label>District <input id="co-district" required value="Chitwan"></label>
+        <label>Municipality <input id="co-municipality" required value="Bharatpur"></label>
+        <label>Street address <input id="co-street" required autocomplete="street-address"></label>
+        <label>Landmark <input id="co-landmark"></label>
+        <h2>Payment</h2>
+        <label class="radio-card">
+          <input type="radio" name="payment" value="cod" checked>
+          <span><strong>Cash on Delivery</strong><br><span class="muted">Pay when your order arrives.</span></span>
+        </label>
+        <label class="radio-card">
+          <input type="radio" name="payment" value="esewa">
+          <span><strong>eSewa</strong><br><span class="muted">Pay online now; stock is reserved for 30 minutes.</span></span>
+        </label>
+        <label class="radio-card">
+          <input type="radio" name="payment" value="khalti">
+          <span><strong>Khalti</strong><br><span class="muted">Pay online now; stock is reserved for 30 minutes.</span></span>
+        </label>
+        <label>Coupon code (optional) <input id="co-coupon" placeholder="WELCOME10" autocomplete="off"></label>
+        <button id="quote-btn" class="secondary" type="button">Get delivery and discount quote</button>
+        <div id="quote-result" class="summary-lines" aria-live="polite"></div>
+        <div id="checkout-summary" class="summary-lines"></div>
+        <p id="checkout-error" class="error" role="alert" hidden></p>
+        <button id="place-order-btn" class="primary" type="submit">Place order</button>
+      </form>
+    </section>
+
+    <section id="view-orders" class="view" hidden>
+      <h1>Your orders</h1>
+      <div id="orders-state" class="state" hidden></div>
+      <div id="orders-list" class="stack"></div>
+    </section>
+
+    <section id="view-seller" class="view" hidden>
+      <h1>Seller center</h1>
+      <div id="seller-state" class="state" hidden></div>
+
+      <form id="shop-form" class="card form" hidden>
+        <h2 id="shop-form-title">Create your shop</h2>
+        <label>Shop name <input id="shop-name" required></label>
+        <label>Description <textarea id="shop-description" rows="3"></textarea></label>
+        <label>Phone <input id="shop-phone"></label>
+        <div class="form-grid">
+          <label>District <input id="shop-district"></label>
+          <label>Municipality <input id="shop-municipality"></label>
+        </div>
+        <label>Street address <input id="shop-street"></label>
+        <p id="shop-error" class="error" role="alert" hidden></p>
+        <button class="primary" type="submit">Save shop</button>
+      </form>
+
+      <div id="seller-dashboard" hidden>
+        <div class="two-col">
+          <form id="product-form" class="card form">
+            <h2>Add product</h2>
+            <label>Name <input id="product-name" required></label>
+            <label>Category <select id="product-category" required></select></label>
+            <label>Description <textarea id="product-description" rows="3"></textarea></label>
+            <div class="form-grid">
+              <label>Price (Rs) <input id="product-price" type="number" min="0" step="0.01" required></label>
+              <label>Stock <input id="product-stock" type="number" min="0" step="1" required></label>
+            </div>
+            <label>Image URL (optional) <input id="product-image" type="url" placeholder="https://..."></label>
+            <label>Status
+              <select id="product-status">
+                <option value="active">Active</option>
+                <option value="draft">Draft</option>
+              </select>
+            </label>
+            <p id="product-error" class="error" role="alert" hidden></p>
+            <button class="primary" type="submit">Add product</button>
+          </form>
+          <div>
+            <h2>Your products</h2>
+            <div id="seller-products" class="stack"></div>
+          </div>
+        </div>
+        <p><a class="link-btn" href="#/seller-extra">Earnings, payouts, returns, disputes, coupons and onboarding</a></p><h2>Seller orders</h2>
+        <div id="seller-orders" class="stack"></div>
+      </div>
+    </section>
+
+    <section id="view-product" class="view" hidden><div id="product-detail"></div></section>
+    <section id="view-wishlist" class="view" hidden><h1>Your wishlist</h1><div id="wishlist-state" class="state" hidden></div><div id="wishlist-grid" class="grid"></div></section>
+    <section id="view-notifications" class="view narrow" hidden>
+      <div class="row"><h1>Notifications</h1><button id="read-all-btn" class="secondary" type="button">Mark all read</button></div>
+      <div id="notifications-list" class="stack"></div>
+      <form id="prefs-form" class="card form"><h2>Email preferences</h2>
+        <label class="check"><input type="checkbox" id="pref-email"> Email notifications</label>
+        <label class="check"><input type="checkbox" id="pref-orders"> Order updates</label>
+        <label class="check"><input type="checkbox" id="pref-promotions"> Promotions</label>
+        <label class="check"><input type="checkbox" id="pref-seller"> Seller alerts</label>
+        <button class="primary" type="submit">Save preferences</button></form>
+    </section>
+    <section id="view-account" class="view" hidden>
+      <h1>Your account</h1>
+      <div class="two-col"><div><h2>Saved addresses</h2><div id="addresses-list" class="stack"></div></div>
+      <form id="address-form" class="card form"><h2>Add address</h2>
+        <label>Label <input id="addr-label" value="Home"></label>
+        <label>Full name <input id="addr-name" required></label>
+        <label>Phone <input id="addr-phone" required></label>
+        <div class="form-grid"><label>District <input id="addr-district" required value="Chitwan"></label>
+        <label>Municipality <input id="addr-municipality" required value="Bharatpur"></label></div>
+        <label>Ward <input id="addr-ward"></label>
+        <label>Street address <input id="addr-street" required></label>
+        <label>Landmark <input id="addr-landmark"></label>
+        <label class="check"><input type="checkbox" id="addr-default"> Make default</label>
+        <button class="primary" type="submit">Save address</button></form></div>
+      <p><a class="link-btn" href="#/returns">Returns and disputes</a> · <a class="link-btn" href="#/notifications">Notification preferences</a></p>
+    </section>
+    <section id="view-returns" class="view" hidden><h1>Returns and disputes</h1>
+      <h2>Returns</h2><div id="returns-list" class="stack"></div>
+      <h2>Disputes</h2><div id="disputes-list" class="stack"></div></section>
+    <section id="view-payment-result" class="view narrow" hidden><h1>Payment result</h1><div id="payment-result" class="card"></div>
+      <p><a class="link-btn" href="#/orders">Go to your orders</a></p></section>
+    <section id="view-seller-extra" class="view" hidden><h1>Seller earnings and operations</h1>
+      <div id="seller-extra-state" class="state" hidden></div><div id="seller-extra"></div></section>
+    <section id="view-admin" class="view" hidden><h1>Admin</h1>
+      <nav class="chips" id="admin-tabs"></nav><div id="admin-state" class="state" hidden></div><div id="admin-content" class="stack"></div></section>
+  </main>
+
+  <div id="product-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button class="modal-close" type="button" data-close-modal aria-label="Close">x</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <footer>
+    <strong>EcomAruvaam</strong>
+    <span>Built for Nepali sellers and shoppers. COD, eSewa and Khalti.</span>
+  </footer>
+
+  <script>
+    window.ARUVAAM_API_URL = window.ARUVAAM_API_URL || "http://localhost:8080";
+  </script>
+  <script src="app.js"></script>
+  <script src="phase3.js"></script>
+  <script src="extras.js"></script>
+</body>
+</html>

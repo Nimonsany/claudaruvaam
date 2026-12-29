@@ -1,50 +1,67 @@
-version: '3.8'
-
 services:
-  postgres:
+  db:
     image: postgres:16-alpine
-    container_name: aruvaam-postgres
     environment:
-      POSTGRES_USER: aruvaam
-      POSTGRES_PASSWORD: aruvaam_secret
-      POSTGRES_DB: aruvaam
+      POSTGRES_USER: ${POSTGRES_USER:-aruvaam}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aruvaam_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aruvaam}
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - aruvaam_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aruvaam"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-aruvaam} -d $${POSTGRES_DB:-aruvaam}"]
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 3s
+      retries: 12
 
-  mongodb:
-    image: mongo:7
-    container_name: aruvaam-mongodb
+  api:
+    profiles: ["full"]
+    build:
+      context: ../backend
+    environment:
+      DATABASE_URL: postgres://aruvaam:aruvaam_dev_password@db:5432/aruvaam
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to at least 32 characters}
+      CORS_ORIGINS: http://localhost:3000
+      SEED_DEMO: ${SEED_DEMO:-false}
+      DEMO_SELLER_PASSWORD: ${DEMO_SELLER_PASSWORD:-demo-password-change-me}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ESEWA_ENV: ${ESEWA_ENV:-sandbox}
+      ESEWA_PRODUCT_CODE: ${ESEWA_PRODUCT_CODE:-}
+      ESEWA_SECRET_KEY: ${ESEWA_SECRET_KEY:-}
+      KHALTI_ENV: ${KHALTI_ENV:-sandbox}
+      KHALTI_SECRET_KEY: ${KHALTI_SECRET_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Aruvaam Admin}
+      FREE_DELIVERY_THRESHOLD_PAISA: ${FREE_DELIVERY_THRESHOLD_PAISA:-200000}
+      DEFAULT_COMMISSION_BPS: ${DEFAULT_COMMISSION_BPS:-800}
+      PAYMENT_FEE_BPS: ${PAYMENT_FEE_BPS:-0}
+      SETTLEMENT_RESERVE_DAYS: ${SETTLEMENT_RESERVE_DAYS:-7}
+      RETURN_WINDOW_DAYS: ${RETURN_WINDOW_DAYS:-7}
+      PRODUCT_MODERATION_REQUIRED: ${PRODUCT_MODERATION_REQUIRED:-false}
+      DELIVERY_FEE_PAISA: ${DELIVERY_FEE_PAISA:-10000}
+      SMTP_FROM: ${SMTP_FROM:-Aruvaam <no-reply@aruvaam.example>}
     ports:
-      - "27017:27017"
-    volumes:
-      - mongo_data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
 
-  redis:
-    image: redis:7-alpine
-    container_name: aruvaam-redis
+  web:
+    profiles: ["full"]
+    image: nginx:alpine
     ports:
-      - "6379:6379"
+      - "3000:80"
     volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - ../frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - api
 
 volumes:
-  postgres_data:
-  mongo_data:
-  redis_data:
+  aruvaam_pgdata:
