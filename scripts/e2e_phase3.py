@@ -62,7 +62,7 @@ def main():
     for status in ("confirmed", "packed", "shipped", "out_for_delivery", "delivered"):
         call("PATCH", f"/api/seller/orders/{order['id']}/status", seller, {"status": status})
     timeline = call("GET", f"/api/orders/{order['id']}/timeline", customer)
-    item_id = timeline["reviewable_items"][0]["id"]
+    item_id = timeline["reviewable_items"][0]["order_item_id"]
     print("order lifecycle + timeline: ok")
 
     ret = call("POST", f"/api/orders/{order['id']}/returns", customer, {
