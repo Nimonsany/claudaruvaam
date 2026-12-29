@@ -1,0 +1,45 @@
+# Own server (VPS): database, app and automatic HTTPS. See DEPLOY.md.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aruvaam
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: aruvaam
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aruvaam"]
+      interval: 5s
+      retries: 12
+
+  app:
+    build:
+      context: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://aruvaam:${DB_PASSWORD}@db:5432/aruvaam
+      PUBLIC_WEB_URL: https://${DOMAIN:?Set DOMAIN}
+      PUBLIC_API_URL: https://${DOMAIN}
+      CLIENT_IP_HEADER: x-forwarded-for
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:

@@ -1,0 +1,6 @@
+.git
+backend/target
+backend/.env
+mobile
+node_modules
+**/.env

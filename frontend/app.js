@@ -35,6 +35,41 @@ function formatRs(paisa) {
   return "Rs " + text;
 }
 
+// Uploaded photos are stored as paths on the API server; other images are full links.
+function imageSrc(url) {
+  return String(url).startsWith("/api/uploads/") ? API + url : url;
+}
+
+// Shrinks a camera photo to a JPEG the server accepts (under 1 MB).
+async function shrinkPhoto(file) {
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Could not read that photo"); });
+  for (const side of [1200, 900, 600]) {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (blob && blob.size <= 1000000) return blob;
+  }
+  throw new Error("Could not read that photo");
+}
+
+async function uploadPhoto(file) {
+  const blob = await shrinkPhoto(file);
+  const response = await fetch(API + "/api/uploads", {
+    method: "POST",
+    headers: { "Content-Type": blob.type, Authorization: "Bearer " + state.token },
+    body: blob,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((data.error && data.error.message) || "Request failed");
+  return data.url;
+}
+
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -181,7 +216,7 @@ async function loadCategories() {
 
 function mediaHtml(product, className) {
   if (product.image_url) {
-    return '<div class="' + className + '"><img src="' + escapeHtml(product.image_url) +
+    return '<div class="' + className + '"><img src="' + escapeHtml(imageSrc(product.image_url)) +
       '" alt="' + escapeHtml(product.name) + '" loading="lazy"></div>';
   }
   const initial = escapeHtml((product.name || "A").trim().charAt(0).toUpperCase() || "A");
@@ -196,9 +231,10 @@ function productCard(product) {
       : '<span class="muted">In stock</span>';
   return '<article class="product-card">' + mediaHtml(product, "product-media") +
     '<div class="product-body">' +
-      '<span class="muted small">' + escapeHtml(product.shop_name || "Aruvaam seller") +
-        " · " + escapeHtml(product.category_name || "") + "</span>" +
-      "<h3>" + escapeHtml(product.name) + "</h3>" +
+      '<span class="muted small">' +
+        (product.shop_name ? "<span data-no-translate>" + escapeHtml(product.shop_name) + "</span>" : "<span>Aruvaam seller</span>") +
+        " · <span>" + escapeHtml(product.category_name || "") + "</span></span>" +
+      "<h3 data-no-translate>" + escapeHtml(product.name) + "</h3>" +
       '<div class="price">' + formatRs(product.price_paisa) + "</div>" +
       (product.rating_count ? '<div class="muted small">★ ' + Number(product.rating_avg || 0).toFixed(1) + " (" + product.rating_count + ")</div>" : "") +
       "<div>" + stock + "</div>" +
@@ -250,7 +286,7 @@ async function openProduct(id) {
   $("#modal-content").innerHTML = mediaHtml(product, "modal-media") +
     '<p class="muted">' + escapeHtml(product.shop_name || "") + " · " +
       escapeHtml(product.category_name || "") + "</p>" +
-    '<h2 id="modal-title">' + escapeHtml(product.name) + "</h2>" +
+    '<h2 id="modal-title" data-no-translate>' + escapeHtml(product.name) + "</h2>" +
     '<div class="price">' + formatRs(product.price_paisa) + "</div>" +
     "<p>" + escapeHtml(product.description || "No description provided.") + "</p>" +
     '<p class="muted">' + (product.stock > 0 ? product.stock + " in stock" : "Out of stock") + "</p>" +
@@ -332,7 +368,7 @@ async function renderCart() {
   $("#checkout-btn").disabled = !state.cart.length;
   $("#cart-items").innerHTML = state.cart.map((item) =>
     '<div class="cart-line"><div>' +
-      "<strong>" + escapeHtml(item.name) + "</strong>" +
+      "<strong data-no-translate>" + escapeHtml(item.name) + "</strong>" +
       '<div class="muted small">' + escapeHtml(item.shop_name || "") + "</div>" +
       '<div class="price" style="font-size:17px">' + formatRs(item.price_paisa) + "</div>" +
       (item.stock !== undefined && item.stock < item.quantity
@@ -464,7 +500,7 @@ async function submitAuth(event) {
 
 function orderCard(order, sellerMode) {
   const items = (order.items || []).map((item) =>
-    "<li>" + escapeHtml(item.product_name) + " x " + item.quantity +
+    "<li data-no-translate>" + escapeHtml(item.product_name) + " x " + item.quantity +
     " - " + formatRs(item.line_total_paisa) + "</li>"
   ).join("");
   const date = new Date(order.created_at).toLocaleString();
@@ -559,13 +595,16 @@ async function loadSeller() {
     $("#seller-products").innerHTML = products.data.length
       ? products.data.map((product) =>
           '<div class="seller-line"><div class="row" style="padding:0">' +
-            "<strong>" + escapeHtml(product.name) + "</strong>" +
+            "<strong data-no-translate>" + escapeHtml(product.name) + "</strong>" +
             '<span class="badge">' + escapeHtml(product.status) + "</span></div>" +
             '<div class="muted small">' + escapeHtml(product.category_name || "") +
               " · Stock " + product.stock + "</div>" +
             '<div class="price" style="font-size:17px">' + formatRs(product.price_paisa) + "</div>" +
             '<button class="link-btn" type="button" data-action="archive-product" data-id="' +
-              product.id + '">Archive</button></div>'
+              product.id + '">Archive</button>' +
+            (product.status === "archived" ? "" :
+              ' <label class="link-btn">Change photo<input type="file" accept="image/*" data-photo-for="' + product.id + '" hidden></label>') +
+            "</div>"
         ).join("")
       : '<div class="state">No products yet. Add your first product.</div>';
     $("#seller-orders").innerHTML = orders.data.length
@@ -605,7 +644,11 @@ async function submitProduct(event) {
   event.preventDefault();
   const errorEl = $("#product-error");
   errorEl.hidden = true;
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
   try {
+    const photo = $("#product-photo").files[0];
+    const imageUrl = photo ? await uploadPhoto(photo) : $("#product-image").value || null;
     await api("/api/seller/products", {
       method: "POST",
       body: {
@@ -614,7 +657,7 @@ async function submitProduct(event) {
         description: $("#product-description").value || null,
         price_paisa: Math.round(Number($("#product-price").value) * 100),
         stock: Number($("#product-stock").value),
-        image_url: $("#product-image").value || null,
+        image_url: imageUrl,
         status: $("#product-status").value,
       },
     });
@@ -625,8 +668,24 @@ async function submitProduct(event) {
   } catch (err) {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
+  } finally {
+    button.disabled = false;
   }
 }
+
+document.addEventListener("change", async (event) => {
+  const input = event.target.closest("[data-photo-for]");
+  if (!input || !input.files[0]) return;
+  try {
+    const url = await uploadPhoto(input.files[0]);
+    await api("/api/seller/products/" + input.dataset.photoFor, { method: "PATCH", body: { image_url: url } });
+    toast("Photo updated");
+    loadSeller();
+    loadProducts();
+  } catch (err) {
+    toast(err.message);
+  }
+});
 
 document.addEventListener("click", async (event) => {
   const chip = event.target.closest("[data-category]");

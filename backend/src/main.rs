@@ -23,8 +23,9 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration as StdDuration, Instant},
 };
-use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer};
+use tower_http::{cors::CorsLayer, limit::RequestBodyLimitLayer, services::ServeDir};
 
+mod account;
 mod phase3;
 
 #[derive(Clone)]
@@ -58,6 +59,10 @@ struct Config {
     smtp_username: Option<String>,
     smtp_password: Option<String>,
     smtp_from: String,
+    email_api_key: Option<String>,
+    email_api_url: String,
+    client_ip_header: Option<String>,
+    frontend_dir: Option<String>,
 }
 
 #[derive(Clone)]
@@ -334,10 +339,14 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> ApiResult<UserRo
         .bind(data.claims.sub)
         .fetch_optional(&state.pool).await?
         .ok_or(ApiError::Unauthorized)?;
-    let account_status = sqlx::query_scalar::<_, String>(
-        "SELECT status FROM users WHERE id = $1")
+    let (account_status, password_changed_at) = sqlx::query_as::<_, (String, Option<DateTime<Utc>>)>(
+        "SELECT status, password_changed_at FROM users WHERE id = $1")
         .bind(user.id).fetch_one(&state.pool).await?;
     if account_status != "active" { return Err(ApiError::Unauthorized); }
+    let issued_at = i64::try_from(data.claims.iat).unwrap_or(0);
+    if password_changed_at.is_some_and(|changed| issued_at < changed.timestamp()) {
+        return Err(ApiError::Unauthorized);
+    }
     Ok(user)
 }
 
@@ -780,18 +789,39 @@ fn valid_transition(current: &str, next: &str) -> bool {
         | ("return_requested", "returned"))
 }
 
+/// Behind a proxy every connection comes from the proxy, so the address it reports is used instead.
+/// Only set CLIENT_IP_HEADER to a header that the proxy itself writes.
+fn client_ip(header: Option<&str>, headers: &HeaderMap, peer: SocketAddr) -> String {
+    header
+        .and_then(|name| headers.get(name))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| peer.ip().to_string(), str::to_string)
+}
+
 async fn rate_limit(State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     request: Request, next: Next) -> Result<Response, ApiError> {
-    let path = request.uri().path().to_string();
+    let path = request.uri().path();
+    let is_photo = request.method() == Method::GET && path.starts_with("/api/uploads/");
+    if !path.starts_with("/api/") || is_photo {
+        return Ok(next.run(request).await);
+    }
     let (group, limit) = if path.starts_with("/api/auth") { ("auth", 30) } else { ("api", 300) };
-    let key = format!("{}:{group}", addr.ip());
+    let ip = client_ip(state.config.client_ip_header.as_deref(), request.headers(), addr);
+    let key = format!("{ip}:{group}");
     {
         let mut guard = state.rate.lock()
             .map_err(|_| ApiError::Internal("rate limiter lock poisoned".to_string()))?;
         let now = Instant::now();
+        let window = StdDuration::from_secs(60);
+        if guard.len() > 10_000 {
+            guard.retain(|_, entry| now.duration_since(entry.0) < window);
+        }
         let entry = guard.entry(key).or_insert((now, 0));
-        if now.duration_since(entry.0) >= StdDuration::from_secs(60) {
+        if now.duration_since(entry.0) >= window {
             *entry = (now, 0);
         }
         entry.1 += 1;
@@ -875,8 +905,8 @@ fn env_i64(name: &str, default: i64) -> i64 {
 }
 
 fn env_url(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_string())
-        .trim().trim_end_matches('/').to_string()
+    env_opt(name).unwrap_or_else(|| default.to_string())
+        .trim_end_matches('/').to_string()
 }
 
 fn config_from_env() -> Result<Config, Box<dyn std::error::Error>> {
@@ -887,6 +917,8 @@ fn config_from_env() -> Result<Config, Box<dyn std::error::Error>> {
     if jwt_secret.len() < 32 {
         return Err("JWT_SECRET must be at least 32 characters".into());
     }
+    // Render sets RENDER_EXTERNAL_URL to the public address of the service.
+    let hosted_url = env_opt("RENDER_EXTERNAL_URL");
     Ok(Config {
         database_url,
         jwt_secret,
@@ -903,8 +935,8 @@ fn config_from_env() -> Result<Config, Box<dyn std::error::Error>> {
             .and_then(|v| v.parse().ok()).unwrap_or(10000),
         seed_demo: std::env::var("SEED_DEMO")
             .map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false),
-        public_web_url: env_url("PUBLIC_WEB_URL", "http://localhost:3000"),
-        public_api_url: env_url("PUBLIC_API_URL", "http://localhost:8080"),
+        public_web_url: env_url("PUBLIC_WEB_URL", hosted_url.as_deref().unwrap_or("http://localhost:3000")),
+        public_api_url: env_url("PUBLIC_API_URL", hosted_url.as_deref().unwrap_or("http://localhost:8080")),
         free_delivery_threshold_paisa: env_i64("FREE_DELIVERY_THRESHOLD_PAISA", 200000).max(0),
         default_commission_bps: env_i64("DEFAULT_COMMISSION_BPS", 800).clamp(0, 5000),
         payment_fee_bps: env_i64("PAYMENT_FEE_BPS", 0).clamp(0, 2000),
@@ -924,8 +956,12 @@ fn config_from_env() -> Result<Config, Box<dyn std::error::Error>> {
         smtp_port: std::env::var("SMTP_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(587),
         smtp_username: env_opt("SMTP_USERNAME"),
         smtp_password: env_opt("SMTP_PASSWORD"),
-        smtp_from: std::env::var("SMTP_FROM")
-            .unwrap_or_else(|_| "Aruvaam <no-reply@aruvaam.example>".to_string()),
+        smtp_from: env_opt("SMTP_FROM")
+            .unwrap_or_else(|| "Aruvaam <no-reply@aruvaam.example>".to_string()),
+        email_api_key: env_opt("RESEND_API_KEY"),
+        email_api_url: env_url("EMAIL_API_URL", "https://api.resend.com/emails"),
+        client_ip_header: env_opt("CLIENT_IP_HEADER").map(|v| v.to_ascii_lowercase()),
+        frontend_dir: env_opt("FRONTEND_DIR"),
     })
 }
 
@@ -981,6 +1017,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/orders/{id}", get(get_customer_order))
         .route("/api/seller/orders", get(list_seller_orders))
         .merge(phase3::router())
+        .merge(account::router());
+    // With FRONTEND_DIR set, one service serves both the website and the API.
+    let app = match &config.frontend_dir {
+        Some(dir) => app.fallback_service(ServeDir::new(dir)),
+        None => app,
+    };
+    let app = app
         .layer(RequestBodyLimitLayer::new(1_048_576))
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit))
         .layer(cors)

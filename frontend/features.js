@@ -92,6 +92,42 @@
     localStorage.setItem("aruvaam_recent", JSON.stringify([id, ...ids].slice(0, 8)));
   });
 
+  document.querySelector("#forgot-btn").addEventListener("click", () => {
+    dialog('<h2 id="modal-title">Reset password</h2><form id="forgot-form" class="form">' +
+      '<label>Email <input id="forgot-email" type="email" required autocomplete="email"></label>' +
+      '<button class="primary" type="submit">Email me a reset link</button></form>');
+    document.querySelector("#forgot-email").value = document.querySelector("#auth-email").value;
+    document.querySelector("#forgot-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/auth/forgot", { method: "POST", body: { email: document.querySelector("#forgot-email").value } });
+        closeModal();
+        toast("If that email has an account, a reset link is on its way.");
+      } catch (e) { toast(e.message); }
+    });
+  });
+
+  // Opened from the link in the reset email: #/reset?token=...
+  function showReset() {
+    if (!location.hash.startsWith("#/reset?")) return;
+    const token = new URLSearchParams(location.hash.split("?")[1]).get("token") || "";
+    dialog('<h2 id="modal-title">Choose a new password</h2><form id="reset-form" class="form">' +
+      '<label>New password <input id="reset-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>' +
+      '<button class="primary" type="submit">Save password</button></form>');
+    document.querySelector("#reset-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/auth/reset", { method: "POST", body: { token, password: document.querySelector("#reset-password").value } });
+        clearSession();
+        closeModal();
+        toast("Password changed. Sign in with your new password.");
+        navigate("auth");
+      } catch (e) { toast(e.message); }
+    });
+  }
+  window.addEventListener("hashchange", showReset);
+  showReset();
+
   if (inApp) {
     button("Server address", () => {
       const next = prompt("Address of your Aruvaam server", API);

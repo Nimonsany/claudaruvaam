@@ -23,7 +23,10 @@ and a static storefront. Money is integer paisa everywhere.
   rates, commission rules, review moderation, audit log.
 - Worker (every 60s): releases due seller-ledger reserves, expires unpaid
   checkouts, sends queued email via SMTP with retry/backoff.
-- Migrations `0002`–`0012` on top of the Phase 2 `0001` schema.
+- Migrations `0002`–`0015` on top of the Phase 2 `0001` schema.
+- Product photo uploads, forgot-password by email, English/Nepali interface.
+
+**Putting it online: see [DEPLOY.md](DEPLOY.md).**
 
 ## Run locally
 

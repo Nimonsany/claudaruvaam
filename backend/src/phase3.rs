@@ -4415,7 +4415,7 @@ async fn replace_product_images(
     let mut primary_url: Option<String> = None;
     for (index, image) in input.images.iter().enumerate() {
         let url = image.url.trim().to_string();
-        if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("/uploads/")) {
+        if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("/api/uploads/")) {
             return Err(bad("Image URL must be an uploaded file or http(s) URL"));
         }
         let is_primary = image.is_primary.unwrap_or(index == 0);
@@ -7008,17 +7008,17 @@ async fn process_email_outbox(state: &AppState) -> ApiResult<()> {
     .execute(&state.pool)
     .await?;
 
-    let Some(smtp_host) = state.config.smtp_host.clone() else {
+    if !email_configured(state) {
         sqlx::query(
             "UPDATE outbox_events
              SET status = 'skipped', processed_at = now(),
-                 last_error = 'SMTP_HOST is not configured'
+                 last_error = 'Email is not configured'
              WHERE status = 'pending' AND channel = 'email'",
         )
         .execute(&state.pool)
         .await?;
         return Ok(());
-    };
+    }
 
     let rows = sqlx::query_as::<_, (i64, Option<String>, Option<String>, Option<String>, i32)>(
         "SELECT id, recipient, subject, body, attempts FROM outbox_events
@@ -7042,7 +7042,6 @@ async fn process_email_outbox(state: &AppState) -> ApiResult<()> {
 
         let result = send_email(
             state,
-            &smtp_host,
             recipient.as_deref().unwrap_or_default(),
             subject.as_deref().unwrap_or("Aruvaam update"),
             body.as_deref().unwrap_or_default(),
@@ -7101,13 +7100,42 @@ async fn process_email_outbox(state: &AppState) -> ApiResult<()> {
     Ok(())
 }
 
-async fn send_email(
+pub(crate) fn email_configured(state: &AppState) -> bool {
+    state.config.email_api_key.is_some() || state.config.smtp_host.is_some()
+}
+
+/// Sends through the HTTPS email API when a key is set (some hosts block SMTP), otherwise SMTP.
+pub(crate) async fn send_email(
     state: &AppState,
-    smtp_host: &str,
     recipient: &str,
     subject: &str,
     body: &str,
 ) -> Result<(), String> {
+    if let Some(api_key) = &state.config.email_api_key {
+        let response = reqwest::Client::new()
+            .post(&state.config.email_api_url)
+            .bearer_auth(api_key)
+            .timeout(std::time::Duration::from_secs(20))
+            .json(&json!({
+                "from": state.config.smtp_from,
+                "to": [recipient],
+                "subject": subject,
+                "text": body,
+            }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        return if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("email API answered {}", response.status()))
+        };
+    }
+    let smtp_host = state
+        .config
+        .smtp_host
+        .as_deref()
+        .ok_or_else(|| "email is not configured".to_string())?;
     let from: Mailbox = state
         .config
         .smtp_from

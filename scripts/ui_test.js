@@ -28,6 +28,62 @@ const { chromium } = require("playwright");
     await page.locator("#product-modal [data-close-modal]").last().click();
   }
   await page.screenshot({ path: "home.png" });
+
+  // A seller adds a product with a photo.
+  const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 300 } });
+  await page.goto("http://localhost:3000/#/auth");
+  await page.click("#auth-toggle");
+  await page.fill("#auth-name", "Photo Seller");
+  await page.fill("#auth-email", `ui-${Date.now()}@example.com`);
+  await page.fill("#auth-password", "password123");
+  await page.selectOption("#auth-type", "seller");
+  await page.click("#auth-submit");
+  await page.fill("#shop-name", `Photo Shop ${Date.now()}`);
+  await page.click("#shop-form button[type=submit]");
+  await page.locator("#product-name").waitFor();
+  await page.fill("#product-name", "Photo product");
+  await page.fill("#product-price", "100");
+  await page.fill("#product-stock", "3");
+  await page.selectOption("#product-status", "draft");
+  await page.setInputFiles("#product-photo", { name: "p.png", mimeType: "image/png", buffer: photo });
+  await page.click("#product-form button[type=submit]");
+  await page.locator("#seller-products", { hasText: "Photo product" }).waitFor();
+  const saved = await page.evaluate(() => api("/api/seller/products").then((d) => d.data[0].image_url));
+  if (!/^\/api\/uploads\/[0-9a-f]{32}$/.test(saved)) errors.push("photo not saved: " + saved);
+  const width = await page.evaluate((url) => new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(img.naturalWidth);
+    img.onerror = () => done(0);
+    img.src = imageSrc(url);
+  }), saved);
+  if (width !== 300) errors.push("uploaded photo does not display: " + width);
+
+  // In Nepali, report any English left on the screens shoppers and sellers use.
+  await page.click("#lang-btn");
+  const leftover = new Set();
+  for (const route of ["", "cart", "checkout", "orders", "seller", "seller-extra", "account", "notifications", "returns", "wishlist", "product/1", "auth"]) {
+    await page.goto("http://localhost:3000/#/" + route);
+    await page.waitForTimeout(900);
+    const found = await page.evaluate(() => {
+      const out = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (parent.closest("script, style, textarea, #lang-btn, [data-no-translate]") || !parent.checkVisibility()) continue;
+        if (/[A-Za-z]{3,}/.test(node.nodeValue.replace(/eSewa|Khalti|WELCOME10|JPEG|SEED_DEMO/g, ""))) out.push(node.nodeValue.trim());
+      }
+      return out;
+    });
+    found.forEach((t) => leftover.add((route || "home") + ": " + t));
+  }
+  console.log("Untranslated:", JSON.stringify([...leftover], null, 1));
+  await page.click("#forgot-btn");
+  await page.getByText("रिसेट लिङ्क इमेल गर्नुहोस्").waitFor();
+  await page.locator("#product-modal [data-close-modal]").last().click();
+  await page.goto("http://localhost:3000/#/reset?token=bad");
+  await page.fill("#reset-password", "password12345");
+  await page.click("#reset-form button[type=submit]");
+  await page.getByText("रिसेट लिङ्क गलत वा म्याद सकिएको छ").waitFor();
   await browser.close();
   if (errors.length) { console.error(errors); process.exit(1); }
   console.log("UI PASS");

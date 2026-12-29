@@ -101,6 +101,7 @@
         </label>
         <p id="auth-error" class="error" role="alert" hidden></p>
         <button id="auth-submit" class="primary" type="submit">Sign in</button>
+        <button id="forgot-btn" class="link-btn" type="button">Forgot password?</button>
         <button id="auth-toggle" class="link-btn" type="button">New to Aruvaam? Create account</button>
       </form>
       <button id="logout-btn" class="danger-outline" type="button" hidden>Sign out</button>
@@ -188,6 +189,7 @@
               <label>Price (Rs) <input id="product-price" type="number" min="0" step="0.01" required></label>
               <label>Stock <input id="product-stock" type="number" min="0" step="1" required></label>
             </div>
+            <label>Photo <input id="product-photo" type="file" accept="image/*"></label>
             <label>Image URL (optional) <input id="product-image" type="url" placeholder="https://..."></label>
             <label>Status
               <select id="product-status">
@@ -263,11 +265,14 @@
   </footer>
 
   <script>
-    window.ARUVAAM_API_URL = window.ARUVAAM_API_URL ||
-      (window.Capacitor && localStorage.getItem("aruvaam_api")) || "http://localhost:8080";
+    // Port 3000 is local development (separate API); otherwise the API serves this page.
+    window.ARUVAAM_API_URL = window.ARUVAAM_API_URL || (window.Capacitor
+      ? localStorage.getItem("aruvaam_api") || "http://localhost:8080"
+      : location.port === "3000" ? "http://localhost:8080" : location.origin);
   </script>
   <script src="app.js"></script>
   <script src="phase3.js"></script>
+  <script src="ne.js"></script>
   <script src="extras.js"></script>
   <script src="features.js"></script>
 </body>

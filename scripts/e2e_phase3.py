@@ -5,7 +5,7 @@ Requires an admin bootstrapped with ADMIN_EMAIL / ADMIN_PASSWORD.
 Usage: ADMIN_EMAIL=... ADMIN_PASSWORD=... python3 scripts/e2e_phase3.py
 Optional: BASE_URL (default http://localhost:8080)
 """
-import json, os, sys, time, urllib.request, urllib.error
+import json, os, re, sys, time, urllib.request, urllib.error
 
 BASE = os.environ.get("BASE_URL", "http://localhost:8080").rstrip("/")
 stamp = int(time.time())
@@ -25,6 +25,31 @@ def call(method, path, token=None, body=None, expect=(200, 201)):
         if e.code in expect:
             return json.loads(detail or "{}")
         raise AssertionError(f"{method} {path} -> {e.code}: {detail}") from e
+
+def upload(token, data, expect=201):
+    req = urllib.request.Request(BASE + "/api/uploads", method="POST", data=data,
+        headers={"Content-Type": "image/png", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            assert resp.status == expect, f"upload -> {resp.status}"
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as err:
+        assert err.code == expect, f"upload -> {err.code}: {err.read()}"
+        return {}
+
+def reset_token(email):
+    """Waits for the reset email to reach the stand-in mail server."""
+    for _ in range(50):
+        if os.path.exists("mail.log"):
+            for line in open("mail.log", encoding="utf-8"):
+                if not line.strip():
+                    continue
+                mail = json.loads(line)
+                match = re.search(r"reset\?token=([0-9a-f]{64})", mail["text"])
+                if mail["to"] == [email] and match:
+                    return match.group(1)
+        time.sleep(0.2)
+    raise AssertionError("no reset email arrived")
 
 def register(role):
     data = call("POST", "/api/auth/register", body={
@@ -133,6 +158,28 @@ def main():
     call("POST", "/api/auth/login", body={"email": email, "password": "newpassword123"})
     call("POST", "/api/auth/login", body={"email": email, "password": "password123"}, expect=(401,))
     print("password change: ok")
+
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    url = upload(seller, png)["url"]
+    with urllib.request.urlopen(BASE + url, timeout=30) as resp:
+        assert resp.read() == png and resp.headers["Content-Type"] == "image/png"
+        assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    upload(seller, b"<svg onload=alert(1)>", expect=400)
+    upload(customer, png, expect=404)  # customers have no shop
+    call("PATCH", f"/api/seller/products/{product['id']}", seller, {"image_url": url})
+    assert call("GET", f"/api/products/{product['id']}")["image_url"] == url
+    print("photo upload: ok")
+
+    time.sleep(1.1)  # sessions opened before the reset must end
+    call("POST", "/api/auth/forgot", body={"email": "nobody@example.com"})
+    call("POST", "/api/auth/forgot", body={"email": email})
+    token = reset_token(email)
+    call("POST", "/api/auth/reset", body={"token": "0" * 64, "password": "resetpass123"}, expect=(400,))
+    call("POST", "/api/auth/reset", body={"token": token, "password": "resetpass123"})
+    call("POST", "/api/auth/reset", body={"token": token, "password": "resetpass456"}, expect=(400,))
+    call("GET", "/api/auth/me", customer, expect=(401,))
+    call("POST", "/api/auth/login", body={"email": email, "password": "resetpass123"})
+    print("forgot password: ok")
     print("E2E PASS")
 
 if __name__ == "__main__":

@@ -53,12 +53,12 @@
       const block = (title, items) => items && items.length ?
         "<h2>" + esc(title) + '</h2><div class="grid">' + items.slice(0, 8).map(productCard).join("") + "</div>" : "";
       section.innerHTML =
-        (home.banners || []).map((b) => '<div class="card banner-card"><strong>' + esc(b.title) + "</strong><p>" + esc(b.subtitle || "") + "</p></div>").join("") +
+        (home.banners || []).map((b) => '<div class="card banner-card" data-no-translate><strong>' + esc(b.title) + "</strong><p>" + esc(b.subtitle || "") + "</p></div>").join("") +
         (home.flash_sale ? "<p class=\"badge\">Flash sale: " + esc(home.flash_sale.title) + " ends " + when(home.flash_sale.ends_at) + "</p>" : "") +
         block("Flash sale", home.flash_products) + block("Best sellers", home.best_sellers) +
         block("Top rated", home.top_rated) + block("New arrivals", home.new_arrivals) +
         ((home.shops || []).length ? "<h2>Popular shops</h2><div class=\"grid\">" + home.shops.map((s) =>
-          '<article class="card"><strong>' + esc(s.name) + '</strong><p class="muted">' + esc(s.municipality || s.district || "") +
+          '<article class="card"><strong data-no-translate>' + esc(s.name) + '</strong><p class="muted">' + esc(s.municipality || s.district || "") +
           " · ★ " + Number(s.rating_avg || 0).toFixed(1) + " · " + s.product_count + " products</p></article>").join("") + "</div>" : "");
     } catch (_) { /* catalog below still works */ }
   }
@@ -75,11 +75,11 @@
       if (!images.length && product.image_url) images.push(product.image_url);
       const variants = product.variants || [];
       host.innerHTML = '<button class="link-btn" type="button" onclick="location.hash=\'#/\'">← Back to products</button>' +
-        '<div class="two-col"><div>' + (images.length ? images.map((u) => '<img class="detail-img" src="' + esc(u) + '" alt="">').join("") : mediaHtml(product, "modal-media")) + "</div>" +
-        "<div><p class=\"muted\">" + esc(product.shop_name || "") + " · " + esc(product.category_name || "") + "</p><h1>" + esc(product.name) + "</h1>" +
+        '<div class="two-col"><div>' + (images.length ? images.map((u) => '<img class="detail-img" src="' + esc(imageSrc(u)) + '" alt="">').join("") : mediaHtml(product, "modal-media")) + "</div>" +
+        "<div><p class=\"muted\">" + esc(product.shop_name || "") + " · " + esc(product.category_name || "") + "</p><h1 data-no-translate>" + esc(product.name) + "</h1>" +
         '<div class="price">' + money(product.effective_price_paisa ?? product.price_paisa) + "</div>" +
         (product.rating_count ? "<p>★ " + Number(product.rating_avg || 0).toFixed(1) + " from " + product.rating_count + " reviews</p>" : "") +
-        "<p>" + esc(product.description || "No description provided.") + "</p>" +
+        (product.description ? "<p data-no-translate>" + esc(product.description) + "</p>" : "<p>No description provided.</p>") +
         (product.highlights ? "<p>" + esc(product.highlights) + "</p>" : "") +
         (variants.length ? '<label>Variant <select id="variant-select">' + variants.map((v) =>
           '<option value="' + v.id + '" data-price="' + (v.price_paisa ?? product.price_paisa) + '" data-name="' + esc(v.name) + '">' +
