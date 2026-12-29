@@ -1,0 +1,1 @@
+ALTER TABLE banners ADD COLUMN IF NOT EXISTS placement TEXT NOT NULL DEFAULT 'home_hero';

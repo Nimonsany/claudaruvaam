@@ -1,456 +1,731 @@
-(() => {
-  "use strict";
+"use strict";
 
-  const API_BASE = (window.ARUVAAM_API_URL || "http://localhost:8080/api").replace(/\/$/, "");
-  const app = document.querySelector("#app");
-  const toast = document.querySelector("#toast");
-  const icons = {
-    electronics: "◉",
-    kitchen: "♨",
-    "home-living": "⌂",
-    fashion: "✳",
-    books: "▤",
-    "local-crafts": "❋",
-  };
-  const state = {
-    token: localStorage.getItem("aruvaam-token") || "",
-    user: readStoredUser(),
-    cart: readCart(),
-    categories: [],
-  };
+const API = String(window.ARUVAAM_API_URL || "http://localhost:8080").replace(/\/$/, "");
+const $ = (selector) => document.querySelector(selector);
 
-  function readStoredUser() {
-    try {
-      return JSON.parse(localStorage.getItem("aruvaam-user") || "null");
-    } catch {
-      return null;
-    }
-  }
+const state = {
+  token: sessionStorage.getItem("aruvaam_token") || "",
+  user: JSON.parse(sessionStorage.getItem("aruvaam_user") || "null"),
+  cart: JSON.parse(localStorage.getItem("aruvaam_cart") || "[]"),
+  categories: [],
+  products: [],
+  activeCategory: null,
+  query: "",
+  sort: "newest",
+  authMode: "login",
+  checkoutKey: null,
+  sellerShop: null,
+};
 
-  function readCart() {
-    try {
-      const saved = JSON.parse(localStorage.getItem("aruvaam-cart") || "[]");
-      return Array.isArray(saved)
-        ? saved
-          .filter((item) => item && typeof item.id === "string" && Number.isInteger(item.quantity) && item.quantity > 0)
-          .map((item) => ({ ...item, quantity: Math.min(item.quantity, 100) }))
-        : [];
-    } catch {
-      return [];
-    }
-  }
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
 
-  function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[char]);
-  }
+function formatRs(paisa) {
+  const rupees = Number(paisa || 0) / 100;
+  const text = rupees.toLocaleString("en-IN", {
+    minimumFractionDigits: Number(paisa) % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return "Rs " + text;
+}
 
-  function money(value) {
-    return `Rs. ${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-  }
-
-  function showToast(message) {
-    toast.textContent = message;
-    toast.classList.add("visible");
-    window.clearTimeout(showToast.timeout);
-    showToast.timeout = window.setTimeout(() => toast.classList.remove("visible"), 3200);
-  }
-
-  async function request(path, options = {}) {
-    const headers = { Accept: "application/json", ...(options.headers || {}) };
-    if (options.body) headers["Content-Type"] = "application/json";
-    if (state.token) headers.Authorization = `Bearer ${state.token}`;
-    let response;
-    try {
-      response = await fetch(`${API_BASE}${path}`, { ...options, headers });
-    } catch {
-      throw new Error("The marketplace API is unavailable. Start the backend and try again.");
-    }
-    let body;
-    try {
-      body = await response.json();
-    } catch {
-      throw new Error("The server returned an invalid response.");
-    }
-    if (!response.ok || !body.success) throw new Error(body.message || "Something went wrong.");
-    return body.data;
-  }
-
-  function saveCart() {
-    localStorage.setItem("aruvaam-cart", JSON.stringify(state.cart));
-  }
-
-  function cartCount() {
-    return state.cart.reduce((count, item) => count + item.quantity, 0);
-  }
-
-  function pageTitle(eyebrow, title, copy = "") {
-    return `<div class="page-heading"><span class="eyebrow">${escapeHtml(eyebrow)}</span><h1>${escapeHtml(title)}</h1>${copy ? `<p>${escapeHtml(copy)}</p>` : ""}</div>`;
-  }
-
-  function productArt(product, className = "") {
-    const image = product.images && product.images.find(Boolean);
-    if (image) return `<img class="${className}" src="${escapeHtml(image)}" alt="${escapeHtml(product.title)}" loading="lazy">`;
-    const slug = state.categories.find((category) => category.id === product.category_id)?.slug || "";
-    return `<div class="product-art ${className} art-${escapeHtml(slug)}" aria-hidden="true"><span>${icons[slug] || "✳"}</span><small>MADE TO FIND</small></div>`;
-  }
-
-  function productCard(product) {
-    const soldOut = product.stock < 1;
-    return `<article class="product-card">
-      <a class="product-visual" href="#/product/${encodeURIComponent(product.slug)}">
-        ${productArt(product, "product-image")}
-        ${product.discount_percent ? `<span class="discount-tag">${product.discount_percent}% off</span>` : ""}
-        ${product.is_featured ? '<span class="featured-tag">Local favourite</span>' : ""}
-      </a>
-      <div class="product-info">
-        <div class="product-meta"><span>${escapeHtml(product.seller?.shop_name || "Local seller")}</span><span>${product.rating ? `★ ${Number(product.rating).toFixed(1)}` : "New"}</span></div>
-        <a class="product-name" href="#/product/${encodeURIComponent(product.slug)}">${escapeHtml(product.title)}</a>
-        <div class="product-price"><strong>${money(product.price)}</strong>${product.compare_at_price ? `<del>${money(product.compare_at_price)}</del>` : ""}</div>
-        <button class="button button-outline button-small add-button" data-add="${escapeHtml(product.id)}" ${soldOut ? "disabled" : ""}>${soldOut ? "Sold out" : "Add to bag"}</button>
-      </div>
-    </article>`;
-  }
-
-  function header() {
-    const name = state.user ? state.user.full_name.split(" ")[0] : "";
-    return `<div class="announcement">A little more local, a little more lovely <span>✳</span> Proudly from Nepal</div>
-      <header class="site-header">
-        <a class="wordmark" href="#/"><span class="brand-mark">a</span><span>aruvaam<small>FIND YOUR LOCAL</small></span></a>
-        <form class="header-search" id="search-form"><input name="search" type="search" placeholder="Search something lovely…" aria-label="Search products"><button aria-label="Search">⌕</button></form>
-        <nav class="header-actions" aria-label="Main navigation">
-          <a class="nav-link" href="#/orders">Orders</a>
-          <a class="nav-link" href="#/seller">Sell with us</a>
-          <a class="nav-link account-link" href="${state.user ? "#/account" : "#/login"}">${state.user ? escapeHtml(name) : "Sign in"}</a>
-          <a class="cart-link" href="#/cart" aria-label="Shopping bag, ${cartCount()} items"><span>Bag</span><b>${cartCount()}</b></a>
-        </nav>
-      </header>
-      <div class="category-nav"><a href="#/">All finds</a>${state.categories.map((category) => `<a href="#/category/${encodeURIComponent(category.slug)}">${escapeHtml(category.name)}</a>`).join("")}</div>`;
-  }
-
-  function shell(content) {
-    app.innerHTML = `${header()}<main>${content}</main><footer class="site-footer"><a class="wordmark footer-mark" href="#/"><span class="brand-mark">a</span><span>aruvaam<small>FIND YOUR LOCAL</small></span></a><p>A marketplace for the things, people and places that make Nepal feel like home.</p><span>Made with care, in Nepal <b>♥</b></span></footer>`;
-    document.querySelector("#search-form")?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const text = new FormData(event.currentTarget).get("search").toString().trim();
-      navigate(text ? `#/search/${encodeURIComponent(text)}` : "#/");
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (state.token) headers.Authorization = "Bearer " + state.token;
+  let response;
+  try {
+    response = await fetch(API + path, {
+      method: options.method || "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
-    document.querySelectorAll("[data-add]").forEach((button) => {
-      button.addEventListener("click", () => addToCart(button.dataset.add));
-    });
+  } catch (_) {
+    const err = new Error("Cannot reach the Aruvaam API. Check that the backend is running.");
+    err.status = 0;
+    throw err;
   }
-
-  function navigate(hash) {
-    window.location.hash = hash;
-    if (window.location.hash === hash) render();
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error((data.error && data.error.message) || "Request failed");
+    err.status = response.status;
+    if (response.status === 401 && state.token) clearSession();
+    throw err;
   }
+  return data;
+}
 
-  async function loadCategories() {
-    if (!state.categories.length) state.categories = await request("/categories");
-    return state.categories;
+let toastTimer = null;
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3400);
+}
+
+function setState(id, message) {
+  const el = $(id);
+  if (!message) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
   }
+  el.hidden = false;
+  el.innerHTML = message;
+}
 
-  async function renderHome(categorySlug, searchText) {
-    const params = new URLSearchParams({ per_page: "24", sort: "popular" });
-    if (categorySlug) params.set("category", categorySlug);
-    if (searchText) params.set("search", searchText);
-    const [result, categories] = await Promise.all([
-      request(`/products?${params}`),
-      loadCategories(),
-    ]);
-    const products = result.products || [];
-    const selected = categories.find((category) => category.slug === categorySlug);
-    const heading = searchText ? `Finds for “${searchText}”` : selected?.name || "Good things, close to home";
-    const categoryTiles = categories.map((category) => `<a class="category-tile" href="#/category/${encodeURIComponent(category.slug)}"><span>${icons[category.slug] || "✳"}</span><b>${escapeHtml(category.name)}</b><small>Explore the edit <i>↗</i></small></a>`).join("");
-    const resultBody = products.length
-      ? `<div class="product-grid">${products.map(productCard).join("")}</div>`
-      : `<div class="empty-state"><span>⌕</span><h2>No finds just yet</h2><p>Try another search or explore all the local favourites.</p><a class="button button-dark" href="#/">Browse everything</a></div>`;
-    shell(`<section class="hero">
-        <div class="hero-copy"><span class="eyebrow">A market with a little more meaning</span><h1>Find your kind<br>of <em>local.</em></h1><p>Lovely things, made and found by people right here in Nepal.</p><a class="button button-dark" href="#/discover">Explore the marketplace <span>↗</span></a><div class="hero-note"><span class="hero-stamp">NPL</span><span>Small shops. Good stories.<br>All proudly local.</span></div></div>
-        <div class="hero-art" aria-label="An illustrated collection of local goods"><span class="sun-disc"></span><span class="hero-orbit orbit-one"></span><span class="hero-orbit orbit-two"></span><div class="hero-pot">❋</div><div class="hero-flower">✿</div><div class="hero-card"><b>Made here,</b><br>loved everywhere.</div><span class="hero-caption">THE LOCAL EDIT · 01</span></div>
-      </section>
-      <section class="section category-section"><div class="section-top"><div><span class="eyebrow">A good place to start</span><h2>Shop by feeling</h2></div><a class="text-link" href="#/discover">See everything <span>↗</span></a></div><div class="category-grid">${categoryTiles}</div></section>
-      <section class="section products-section" id="products"><div class="section-top"><div><span class="eyebrow">${searchText ? "The search is on" : "Picked for you"}</span><h2>${escapeHtml(heading)}</h2></div><span class="result-count">${result.meta?.total || products.length} local finds</span></div>${resultBody}</section>
-      <section class="maker-banner"><div class="maker-flower">✿</div><div><span class="eyebrow">A shop of your own?</span><h2>Your next chapter<br>could be local.</h2><p>Meet shoppers who value the story behind every good thing.</p><a class="button button-light" href="#/seller">Start selling <span>↗</span></a></div><span class="maker-scribble">made<br>with care</span></section>`);
+function saveCart() {
+  localStorage.setItem("aruvaam_cart", JSON.stringify(state.cart));
+  updateCartCount();
+}
+
+function updateCartCount() {
+  $("#cart-count").textContent = state.cart.reduce((sum, item) => sum + item.quantity, 0);
+}
+
+function updateAccountUI() {
+  if (state.user) {
+    $("#account-greeting").textContent = "Hello, " + state.user.full_name.split(" ")[0];
+    $("#account-action").textContent = "Account";
+    $("#logout-btn").hidden = false;
+    $("#admin-btn").hidden = !["admin", "support", "finance", "moderator"].includes(state.user.role);
+  } else {
+    $("#account-greeting").textContent = "Hello, shopper";
+    $("#account-action").textContent = "Sign in";
+    $("#logout-btn").hidden = true;
+    $("#admin-btn").hidden = true;
   }
+}
 
-  async function renderProduct(slug) {
-    const product = await request(`/products/${encodeURIComponent(slug)}`);
-    const category = state.categories.find((item) => item.id === product.category_id);
-    shell(`<section class="section detail-layout"><div class="detail-visual">${productArt(product, "detail-image")}<span class="detail-visual-note">A LITTLE LOCAL LOVE</span></div>
-      <div class="detail-copy"><a class="back-link" href="#/">← Back to the market</a><span class="eyebrow">${escapeHtml(category?.name || "Local find")}</span><h1>${escapeHtml(product.title)}</h1><p class="detail-maker">Thoughtfully found at <strong>${escapeHtml(product.seller?.shop_name || "a local shop")}</strong>${product.seller?.city ? ` · ${escapeHtml(product.seller.city)}` : ""}</p><div class="detail-price"><strong>${money(product.price)}</strong>${product.compare_at_price ? `<del>${money(product.compare_at_price)}</del><span>${product.discount_percent}% off</span>` : ""}</div><p class="stock-note">${product.stock > 0 ? `${product.stock} ready to find a new home` : "Currently out of stock"}</p><button class="button button-dark detail-add" data-add="${escapeHtml(product.id)}" ${product.stock < 1 ? "disabled" : ""}>Add to bag <span>↗</span></button><div class="detail-description"><h3>A little about it</h3><p>${escapeHtml(product.description || product.short_description || "A lovely find from a small local seller. Every purchase helps independent makers and shops thrive.")}</p></div><div class="detail-promise"><span>✳</span><span>From a local seller<br><small>Supporting independent shops across Nepal</small></span></div></div></section>`);
+function clearSession() {
+  state.token = "";
+  state.user = null;
+  sessionStorage.removeItem("aruvaam_token");
+  sessionStorage.removeItem("aruvaam_user");
+  updateAccountUI();
+}
+
+function saveSession(data) {
+  state.token = data.token;
+  state.user = data.user;
+  sessionStorage.setItem("aruvaam_token", data.token);
+  sessionStorage.setItem("aruvaam_user", JSON.stringify(data.user));
+  updateAccountUI();
+}
+
+function navigate(view) {
+  const target = view === "home" ? "#/" : "#/" + view;
+  if (location.hash === target) renderRoute();
+  else location.hash = target;
+}
+
+function showView(view) {
+  document.querySelectorAll(".view").forEach((el) => { el.hidden = true; });
+  const el = $("#view-" + view) || $("#view-home");
+  el.hidden = false;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderRoute() {
+  const route = location.hash.replace(/^#\/?/, "") || "home";
+  if (window.renderPhase3Route && window.renderPhase3Route(route)) return;
+  if (route === "cart") {
+    showView("cart");
+    renderCart();
+  } else if (route === "checkout") {
+    if (!state.user) { navigate("auth"); toast("Sign in to checkout"); return; }
+    if (!state.cart.length) { navigate("cart"); toast("Your cart is empty"); return; }
+    showView("checkout");
+    renderCheckoutSummary();
+  } else if (route === "auth") {
+    showView("auth");
+  } else if (route === "orders") {
+    if (!state.user) { navigate("auth"); toast("Sign in to see your orders"); return; }
+    showView("orders");
+    loadOrders();
+  } else if (route === "seller") {
+    if (!state.user) { navigate("auth"); toast("Sign in to open Seller Center"); return; }
+    showView("seller");
+    loadSeller();
+  } else {
+    showView("home");
   }
+}
 
-  function updateCart(product, quantityDelta) {
-    const existing = state.cart.find((item) => item.id === product.id);
-    const quantity = (existing?.quantity || 0) + quantityDelta;
-    if (quantity < 1) state.cart = state.cart.filter((item) => item.id !== product.id);
-    else if (existing) {
-      existing.quantity = Math.min(quantity, Math.min(Number(product.stock || 100), 100));
-      existing.price = Number(product.price);
-      existing.stock = Number(product.stock);
-      existing.title = product.title;
-      existing.slug = product.slug;
-      existing.image = product.images?.[0] || "";
-    } else {
-      state.cart.push({ id: product.id, quantity: Math.min(quantity, Math.min(Number(product.stock || 100), 100)), price: Number(product.price), stock: Number(product.stock), title: product.title, slug: product.slug, image: product.images?.[0] || "" });
-    }
-    saveCart();
+async function loadCategories() {
+  try {
+    const data = await api("/api/categories");
+    state.categories = data.data || [];
+  } catch (_) {
+    state.categories = [];
   }
-
-  async function addToCart(id) {
-    try {
-      const product = await request(`/products/${encodeURIComponent(id)}`);
-      if (product.stock < 1) throw new Error("This find is currently sold out.");
-      updateCart(product, 1);
-      showToast(`${product.title} is in your bag.`);
-      render();
-    } catch (error) {
-      showToast(error.message);
-    }
+  const chips = ['<button class="chip' + (state.activeCategory === null ? " active" : "") +
+    '" type="button" data-category="">All</button>'];
+  for (const category of state.categories) {
+    chips.push('<button class="chip' + (state.activeCategory === category.id ? " active" : "") +
+      '" type="button" data-category="' + category.id + '">' +
+      escapeHtml(category.name) + "</button>");
   }
+  $("#category-chips").innerHTML = chips.join("");
+  $("#product-category").innerHTML = state.categories.map((category) =>
+    '<option value="' + category.id + '">' + escapeHtml(category.name) + "</option>"
+  ).join("");
+}
 
-  async function renderCart() {
-    if (!state.cart.length) {
-      shell(`<section class="section">${pageTitle("Your market bag", "A little room for something lovely", "Your bag is waiting for its first local find.")}<div class="empty-state"><span>♡</span><h2>Nothing in your bag yet</h2><p>Browse independent shops and find something you love.</p><a class="button button-dark" href="#/">Find something good</a></div></section>`);
+function mediaHtml(product, className) {
+  if (product.image_url) {
+    return '<div class="' + className + '"><img src="' + escapeHtml(product.image_url) +
+      '" alt="' + escapeHtml(product.name) + '" loading="lazy"></div>';
+  }
+  const initial = escapeHtml((product.name || "A").trim().charAt(0).toUpperCase() || "A");
+  return '<div class="' + className + '" aria-hidden="true">' + initial + "</div>";
+}
+
+function productCard(product) {
+  const stock = product.stock <= 0
+    ? '<span class="stock-low">Out of stock</span>'
+    : product.stock <= 5
+      ? '<span class="stock-low">Only ' + product.stock + " left</span>"
+      : '<span class="muted">In stock</span>';
+  return '<article class="product-card">' + mediaHtml(product, "product-media") +
+    '<div class="product-body">' +
+      '<span class="muted small">' + escapeHtml(product.shop_name || "Aruvaam seller") +
+        " · " + escapeHtml(product.category_name || "") + "</span>" +
+      "<h3>" + escapeHtml(product.name) + "</h3>" +
+      '<div class="price">' + formatRs(product.price_paisa) + "</div>" +
+      (product.rating_count ? '<div class="muted small">★ ' + Number(product.rating_avg || 0).toFixed(1) + " (" + product.rating_count + ")</div>" : "") +
+      "<div>" + stock + "</div>" +
+      '<div style="margin-top:auto;display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="secondary" type="button" data-action="details" data-id="' + product.id + '">Details</button>' +
+        '<button class="secondary" type="button" data-action="wishlist" data-id="' + product.id + '">♡ Save</button>' +
+        '<button class="primary" type="button" data-action="add" data-id="' + product.id + '"' +
+          (product.stock <= 0 ? " disabled" : "") + ">Add to cart</button>" +
+      "</div>" +
+    "</div></article>";
+}
+
+async function loadProducts() {
+  setState("#products-state", "Loading products...");
+  $("#product-grid").innerHTML = "";
+  const params = new URLSearchParams({ per_page: "48", sort: state.sort });
+  if (state.query) params.set("q", state.query);
+  if (state.activeCategory) params.set("category_id", String(state.activeCategory));
+  if (state.district) params.set("district", state.district);
+  try {
+    const data = await api("/api/products?" + params.toString());
+    state.products = data.data || [];
+    $("#products-meta").textContent = data.total + " product" + (data.total === 1 ? "" : "s");
+    $("#products-title").textContent = state.query
+      ? 'Results for "' + state.query + '"'
+      : "Products";
+    if (!state.products.length) {
+      setState("#products-state",
+        "<strong>No products found.</strong><br>Try another search, or seed the demo catalog locally with SEED_DEMO=true.");
       return;
     }
-    const checked = await Promise.all(state.cart.map(async (item) => {
-      try { return { ...item, live: await request(`/products/${encodeURIComponent(item.id)}`) }; }
-      catch { return { ...item, unavailable: true }; }
-    }));
-    const rows = checked.map((item) => `<article class="cart-row ${item.unavailable ? "is-unavailable" : ""}">
-      <div class="cart-product-art">${item.live ? productArt(item.live, "cart-image") : `<div class="product-art cart-image"><span>✳</span></div>`}</div>
-      <div class="cart-product-info"><span class="eyebrow">${escapeHtml(item.live?.seller?.shop_name || "Local seller")}</span><a href="#/product/${encodeURIComponent(item.slug)}">${escapeHtml(item.live?.title || item.title)}</a><small>${item.unavailable ? "No longer available" : item.live.stock < item.quantity ? `Only ${item.live.stock} left` : "Ships from a local shop"}</small></div>
-      <div class="quantity-control"><button data-quantity="${escapeHtml(item.id)}" data-delta="-1" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button data-quantity="${escapeHtml(item.id)}" data-delta="1" aria-label="Increase quantity" ${item.quantity >= (item.live?.stock || 0) ? "disabled" : ""}>+</button></div>
-      <strong>${money((item.live?.price || item.price) * item.quantity)}</strong><button class="remove-button" data-remove="${escapeHtml(item.id)}" aria-label="Remove item">×</button>
-    </article>`).join("");
-    const subtotal = checked.reduce((sum, item) => sum + Number(item.live?.price || item.price) * item.quantity, 0);
-    const unavailable = checked.some((item) => item.unavailable || item.live.stock < item.quantity);
-    shell(`<section class="section">${pageTitle("Your market bag", "Good finds, all together", `${cartCount()} ${cartCount() === 1 ? "item" : "items"} from independent local shops.`)}
-      <div class="cart-layout"><div class="cart-items">${rows}<a class="text-link continue-link" href="#/">← Keep exploring</a></div><aside class="summary-card"><span class="eyebrow">A little order summary</span><h2>Almost yours</h2><div class="summary-line"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div class="summary-line"><span>Delivery</span><span>Calculated at checkout</span></div><p>Rs. 100 delivery per shop. Free over Rs. 2,000 per shop.</p>${unavailable ? '<p class="form-error">Update your bag to match current stock before checkout.</p>' : ""}<a class="button button-dark checkout-button ${unavailable ? "button-disabled" : ""}" href="${unavailable ? "#/cart" : "#/checkout"}">Go to checkout <span>↗</span></a><div class="secure-note">✳ &nbsp;Cash on delivery, no surprises</div></aside></div></section>`);
-    document.querySelectorAll("[data-quantity]").forEach((button) => button.addEventListener("click", async () => {
-      const item = state.cart.find((entry) => entry.id === button.dataset.quantity);
-      if (!item) return;
-      try {
-        const product = await request(`/products/${encodeURIComponent(item.id)}`);
-        updateCart(product, Number(button.dataset.delta));
-        render();
-      } catch (error) { showToast(error.message); }
-    }));
-    document.querySelectorAll("[data-remove]").forEach((button) => button.addEventListener("click", () => {
-      state.cart = state.cart.filter((item) => item.id !== button.dataset.remove);
-      saveCart();
-      render();
-    }));
+    setState("#products-state", "");
+    $("#product-grid").innerHTML = state.products.map(productCard).join("");
+  } catch (err) {
+    $("#products-meta").textContent = "";
+    setState("#products-state",
+      "<strong>Could not load products.</strong><br>" + escapeHtml(err.message) +
+      '<br><br><button class="secondary" type="button" data-action="retry-products">Retry</button>');
   }
+}
 
-  function requireSignIn(next) {
-    sessionStorage.setItem("aruvaam-after-login", next);
-    navigate("#/login");
+async function openProduct(id) {
+  let product = state.products.find((p) => p.id === id);
+  try {
+    product = await api("/api/products/" + id);
+  } catch (err) {
+    if (!product) { toast(err.message); return; }
   }
+  $("#modal-content").innerHTML = mediaHtml(product, "modal-media") +
+    '<p class="muted">' + escapeHtml(product.shop_name || "") + " · " +
+      escapeHtml(product.category_name || "") + "</p>" +
+    '<h2 id="modal-title">' + escapeHtml(product.name) + "</h2>" +
+    '<div class="price">' + formatRs(product.price_paisa) + "</div>" +
+    "<p>" + escapeHtml(product.description || "No description provided.") + "</p>" +
+    '<p class="muted">' + (product.stock > 0 ? product.stock + " in stock" : "Out of stock") + "</p>" +
+    '<button class="primary" type="button" data-action="add" data-id="' + product.id + '"' +
+      (product.stock <= 0 ? " disabled" : "") + ">Add to cart</button>";
+  $("#product-modal").hidden = false;
+  if (!state.products.some((p) => p.id === product.id)) state.products.push(product);
+}
 
-  async function renderCheckout() {
-    if (!state.token) return requireSignIn("#/checkout");
-    if (!state.cart.length) return navigate("#/cart");
-    const products = await Promise.all(state.cart.map((item) => request(`/products/${encodeURIComponent(item.id)}`)));
-    const groups = new Map();
-    products.forEach((product, index) => {
-      if (!product.stock || state.cart[index].quantity > product.stock) throw new Error(`${product.title} does not have enough stock.`);
-      const shopId = product.seller?.id || product.id;
-      const group = groups.get(shopId) || { subtotal: 0 };
-      group.subtotal += Number(product.price) * state.cart[index].quantity;
-      groups.set(shopId, group);
+function closeModal() { $("#product-modal").hidden = true; }
+
+function addToCart(product, quantity = 1) {
+  const variantId = product.variant_id || null;
+  const existing = state.cart.find((item) => item.product_id === product.id && (item.variant_id || null) === variantId);
+  if (existing) {
+    existing.quantity = Math.min(99, existing.quantity + quantity);
+    existing.name = product.name;
+    existing.price_paisa = product.price_paisa;
+    existing.shop_name = product.shop_name || existing.shop_name || "";
+  } else {
+    state.cart.push({
+      product_id: product.id,
+      variant_id: variantId,
+      variant_name: product.variant_name || "",
+      quantity,
+      name: product.name,
+      price_paisa: product.price_paisa,
+      shop_name: product.shop_name || "",
     });
-    const subtotal = products.reduce((sum, product, index) => sum + Number(product.price) * state.cart[index].quantity, 0);
-    const delivery = [...groups.values()].reduce((sum, group) => sum + (group.subtotal >= 2000 ? 0 : 100), 0);
-    shell(`<section class="section checkout-section">${pageTitle("One last thing", "Where should your finds go?", "Each shop packs and sends its own parcel.")}<form class="checkout-layout" id="checkout-form">
-        <div class="form-card"><span class="eyebrow">Delivery details</span><label>Full name<input name="shipping_name" required minlength="2" value="${escapeHtml(state.user?.full_name || "")}" autocomplete="name"></label><label>Phone number<input name="shipping_phone" required autocomplete="tel" value="${escapeHtml(state.user?.phone || "")}" placeholder="98XXXXXXXX"></label><label>Address<input name="shipping_address" required autocomplete="street-address" placeholder="Street, tole, house number"></label><div class="form-row"><label>City<input name="shipping_city" required autocomplete="address-level2" placeholder="Kathmandu"></label><label>District<input name="shipping_district" autocomplete="address-level1" placeholder="Bagmati"></label></div><label>Note for the sellers <span class="optional">(optional)</span><textarea name="notes" rows="3" placeholder="Anything they should know?"></textarea></label><div class="payment-choice"><span class="payment-icon">रु</span><span><b>Cash on delivery</b><small>Pay in cash when your parcel arrives.</small></span><span class="payment-check">✓</span></div><p class="form-error" id="checkout-error" hidden></p><button class="button button-dark submit-order" type="submit">Place order · ${money(subtotal + delivery)} <span>↗</span></button></div>
-        <aside class="summary-card"><span class="eyebrow">Your parcels</span><h2>${cartCount()} good ${cartCount() === 1 ? "find" : "finds"}</h2><div class="checkout-mini-list">${products.map((product, index) => `<div><span>${escapeHtml(product.title)} <small>× ${state.cart[index].quantity}</small></span><strong>${money(product.price * state.cart[index].quantity)}</strong></div>`).join("")}</div><div class="summary-line"><span>Items</span><strong>${money(subtotal)}</strong></div><div class="summary-line"><span>Delivery</span><strong>${money(delivery)}</strong></div><div class="summary-line summary-total"><span>Total</span><strong>${money(subtotal + delivery)}</strong></div><p>Delivery is Rs. 100 per shop, free when that shop's items total Rs. 2,000 or more.</p></aside>
-      </form></section>`);
-    document.querySelector("#checkout-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const button = event.currentTarget.querySelector("button[type=submit]");
-      const error = document.querySelector("#checkout-error");
-      button.disabled = true;
-      button.textContent = "Placing your order…";
-      error.hidden = true;
-      const form = Object.fromEntries(new FormData(event.currentTarget));
-      try {
-        const orders = await request("/orders", { method: "POST", body: JSON.stringify({ ...form, payment_method: "COD", items: state.cart.map(({ id, quantity }) => ({ product_id: id, quantity })) }) });
-        state.cart = [];
+  }
+  saveCart();
+  toast(product.name + " added to cart");
+}
+
+function cartSubtotal() {
+  return state.cart.reduce((sum, item) => sum + item.price_paisa * item.quantity, 0);
+}
+
+async function refreshCartSnapshots() {
+  const results = await Promise.allSettled(
+    state.cart.map((item) => api("/api/products/" + item.product_id))
+  );
+  let changed = false;
+  const kept = [];
+  results.forEach((result, index) => {
+    const item = state.cart[index];
+    if (result.status === "fulfilled") {
+      item.name = result.value.name;
+      item.price_paisa = result.value.price_paisa;
+      item.shop_name = result.value.shop_name || "";
+      item.stock = result.value.stock;
+      kept.push(item);
+    } else if (result.reason && result.reason.status === 404) {
+      changed = true;
+    } else {
+      kept.push(item);
+    }
+  });
+  if (changed) {
+    state.cart = kept;
+    saveCart();
+    toast("Unavailable items were removed from your cart");
+  }
+}
+
+async function renderCart() {
+  if (!state.cart.length) {
+    setState("#cart-state", '<strong>Your cart is empty.</strong><br><br>' +
+      '<button class="primary" type="button" data-action="go-home">Browse products</button>');
+    $("#cart-items").innerHTML = "";
+    $("#cart-subtotal").textContent = formatRs(0);
+    $("#checkout-btn").disabled = true;
+    return;
+  }
+  setState("#cart-state", "Checking latest prices and stock...");
+  await refreshCartSnapshots();
+  if (!state.cart.length) { renderCart(); return; }
+  setState("#cart-state", "");
+  $("#checkout-btn").disabled = !state.cart.length;
+  $("#cart-items").innerHTML = state.cart.map((item) =>
+    '<div class="cart-line"><div>' +
+      "<strong>" + escapeHtml(item.name) + "</strong>" +
+      '<div class="muted small">' + escapeHtml(item.shop_name || "") + "</div>" +
+      '<div class="price" style="font-size:17px">' + formatRs(item.price_paisa) + "</div>" +
+      (item.stock !== undefined && item.stock < item.quantity
+        ? '<div class="stock-low">Only ' + item.stock + " in stock</div>" : "") +
+    "</div><div>" +
+      '<div class="qty">' +
+        '<button type="button" data-action="qty-dec" data-id="' + item.product_id + '" aria-label="Decrease quantity">-</button>' +
+        "<strong>" + item.quantity + "</strong>" +
+        '<button type="button" data-action="qty-inc" data-id="' + item.product_id + '" aria-label="Increase quantity">+</button>' +
+      "</div>" +
+      '<div style="text-align:right;margin-top:8px"><strong>' +
+        formatRs(item.price_paisa * item.quantity) + "</strong></div>" +
+      '<button class="link-btn" type="button" data-action="remove" data-id="' + item.product_id + '">Remove</button>' +
+    "</div></div>"
+  ).join("");
+  $("#cart-subtotal").textContent = formatRs(cartSubtotal());
+}
+
+function renderCheckoutSummary() {
+  const lines = state.cart.map((item) =>
+    '<div class="row"><span>' + escapeHtml(item.name) + " x " + item.quantity +
+    "</span><strong>" + formatRs(item.price_paisa * item.quantity) + "</strong></div>"
+  ).join("");
+  $("#checkout-summary").innerHTML = lines +
+    '<div class="row"><span>Subtotal</span><strong>' + formatRs(cartSubtotal()) + "</strong></div>" +
+    '<div class="row"><span>Delivery</span><span>Added by server, once per checkout</span></div>';
+  if (state.user) {
+    if (!$("#co-name").value) $("#co-name").value = state.user.full_name || "";
+    if (!$("#co-phone").value && state.user.phone) $("#co-phone").value = state.user.phone;
+  }
+}
+
+function newIdempotencyKey() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "checkout-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+}
+
+async function placeOrder(event) {
+  event.preventDefault();
+  const button = $("#place-order-btn");
+  const errorEl = $("#checkout-error");
+  errorEl.hidden = true;
+  button.disabled = true;
+  button.textContent = "Placing order...";
+  if (!state.checkoutKey) state.checkoutKey = newIdempotencyKey();
+  try {
+    const paymentMethod = (document.querySelector('input[name="payment"]:checked') || {}).value || "cod";
+    const data = await api("/api/checkout", {
+      method: "POST",
+      body: {
+        items: state.cart.map((item) => ({
+          product_id: item.product_id,
+          variant_id: item.variant_id || null,
+          quantity: item.quantity,
+        })),
+        delivery: {
+          full_name: $("#co-name").value,
+          phone: $("#co-phone").value,
+          district: $("#co-district").value,
+          municipality: $("#co-municipality").value,
+          street_address: $("#co-street").value,
+          landmark: $("#co-landmark").value || null,
+        },
+        idempotency_key: state.checkoutKey,
+        payment_method: paymentMethod,
+        coupon_code: $("#co-coupon").value.trim() || null,
+      },
+    });
+    state.cart = [];
+    state.checkoutKey = null;
+    saveCart();
+    if (data.payment && window.startOnlinePayment) { window.startOnlinePayment(data.payment); return; }
+    if (data.payment_error) toast("Order reserved, but payment could not start. Use Pay now on your order.");
+    else toast("Order placed. " + data.orders.length + " seller order" + (data.orders.length === 1 ? "" : "s") + " created.");
+    navigate("orders");
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Place order";
+  }
+}
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  const register = mode === "register";
+  $("#auth-title").textContent = register ? "Create account" : "Sign in";
+  $("#auth-submit").textContent = register ? "Create account" : "Sign in";
+  $("#auth-toggle").textContent = register
+    ? "Already have an account? Sign in"
+    : "New to Aruvaam? Create account";
+  $("#auth-name-wrap").hidden = !register;
+  $("#auth-type-wrap").hidden = !register;
+  $("#auth-name").required = register;
+  $("#auth-password").autocomplete = register ? "new-password" : "current-password";
+  $("#auth-error").hidden = true;
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  const errorEl = $("#auth-error");
+  const button = $("#auth-submit");
+  errorEl.hidden = true;
+  button.disabled = true;
+  try {
+    const body = {
+      email: $("#auth-email").value,
+      password: $("#auth-password").value,
+    };
+    let data;
+    if (state.authMode === "register") {
+      body.full_name = $("#auth-name").value;
+      body.account_type = $("#auth-type").value;
+      data = await api("/api/auth/register", { method: "POST", body });
+    } else {
+      data = await api("/api/auth/login", { method: "POST", body });
+    }
+    saveSession(data);
+    toast("Welcome, " + data.user.full_name.split(" ")[0]);
+    navigate(data.user.role === "seller" ? "seller" : "home");
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function orderCard(order, sellerMode) {
+  const items = (order.items || []).map((item) =>
+    "<li>" + escapeHtml(item.product_name) + " x " + item.quantity +
+    " - " + formatRs(item.line_total_paisa) + "</li>"
+  ).join("");
+  const date = new Date(order.created_at).toLocaleString();
+  let actions = "";
+  if (!sellerMode) {
+    actions = '<div class="actions"><button class="secondary" type="button" data-action="timeline" data-id="' + order.id + '">Track</button>';
+    if (order.status === "pending_payment") actions += '<button class="primary" type="button" data-action="pay-order" data-id="' + order.checkout_id + '">Pay now</button>';
+    if (["pending_payment", "pending", "confirmed"].includes(order.status)) actions += '<button class="danger-outline" type="button" data-action="cancel-order" data-id="' + order.id + '">Cancel order</button>';
+    if (order.status === "delivered") actions += '<button class="secondary" type="button" data-action="return-order" data-id="' + order.id + '">Request return</button><button class="secondary" type="button" data-action="dispute-order" data-id="' + order.id + '">Open dispute</button>';
+    actions += "</div><div id=\"order-extra-" + order.id + "\"></div>";
+  }
+  if (sellerMode) {
+    const next = {
+      pending: ["confirmed", "cancelled"],
+      confirmed: ["packed", "cancelled"],
+      packed: ["shipped", "cancelled"],
+      shipped: ["out_for_delivery", "failed_delivery"],
+      out_for_delivery: ["delivered", "failed_delivery"],
+      failed_delivery: ["out_for_delivery", "returned"],
+    }[order.status] || [];
+    if (next.length) {
+      actions = '<label>Update status <select id="seller-status-' + order.id + '">' +
+        next.map((s) => '<option value="' + s + '">' + s + "</option>").join("") +
+        '</select></label> <button class="secondary" type="button" data-action="seller-order-status" data-id="' +
+        order.id + '">Update</button>';
+    }
+  }
+  return '<article class="order-card">' +
+    '<div class="row" style="padding:0"><strong>Order #' + order.id + "</strong>" +
+      '<span class="badge">' + escapeHtml(order.status) + "</span></div>" +
+    '<div class="muted small">' + escapeHtml(order.shop_name || "") + " · " + escapeHtml(date) +
+      " · " + escapeHtml(order.payment_method.toUpperCase()) + " · " +
+      escapeHtml(order.payment_status) + "</div>" +
+    '<ul class="order-items">' + items + "</ul>" +
+    '<div class="row"><span>Subtotal</span><span>' + formatRs(order.subtotal_paisa) + "</span></div>" +
+    '<div class="row"><span>Delivery</span><span>' + formatRs(order.delivery_fee_paisa) + "</span></div>" +
+    '<div class="row"><strong>Total</strong><strong>' + formatRs(order.total_paisa) + "</strong></div>" +
+    '<p class="muted small">Deliver to ' + escapeHtml(order.delivery_full_name) + ", " +
+      escapeHtml(order.delivery_street) + ", " + escapeHtml(order.delivery_municipality) +
+      ", " + escapeHtml(order.delivery_district) + " · " + escapeHtml(order.delivery_phone) + "</p>" +
+    actions +
+  "</article>";
+}
+
+async function loadOrders() {
+  setState("#orders-state", "Loading orders...");
+  $("#orders-list").innerHTML = "";
+  try {
+    const data = await api("/api/orders");
+    if (!data.data.length) {
+      setState("#orders-state", "<strong>No orders yet.</strong><br>Your orders will appear here.");
+      return;
+    }
+    setState("#orders-state", "");
+    $("#orders-list").innerHTML = data.data.map((order) => orderCard(order, false)).join("");
+  } catch (err) {
+    setState("#orders-state", "<strong>Could not load orders.</strong><br>" + escapeHtml(err.message));
+  }
+}
+
+function fillShopForm(shop) {
+  $("#shop-form-title").textContent = shop ? "Your shop" : "Create your shop";
+  $("#shop-name").value = shop ? shop.name : "";
+  $("#shop-description").value = shop ? (shop.description || "") : "";
+  $("#shop-phone").value = shop ? (shop.phone || "") : "";
+  $("#shop-district").value = shop ? (shop.district || "") : "";
+  $("#shop-municipality").value = shop ? (shop.municipality || "") : "";
+  $("#shop-street").value = shop ? (shop.street_address || "") : "";
+}
+
+async function loadSeller() {
+  setState("#seller-state", "Loading Seller Center...");
+  $("#shop-form").hidden = true;
+  $("#seller-dashboard").hidden = true;
+  try {
+    if (!state.categories.length) await loadCategories();
+    try {
+      state.sellerShop = await api("/api/seller/shop");
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      state.sellerShop = null;
+    }
+    setState("#seller-state", "");
+    fillShopForm(state.sellerShop);
+    $("#shop-form").hidden = false;
+    if (!state.sellerShop) return;
+    $("#seller-dashboard").hidden = false;
+    const [products, orders] = await Promise.all([
+      api("/api/seller/products"),
+      api("/api/seller/orders"),
+    ]);
+    $("#seller-products").innerHTML = products.data.length
+      ? products.data.map((product) =>
+          '<div class="seller-line"><div class="row" style="padding:0">' +
+            "<strong>" + escapeHtml(product.name) + "</strong>" +
+            '<span class="badge">' + escapeHtml(product.status) + "</span></div>" +
+            '<div class="muted small">' + escapeHtml(product.category_name || "") +
+              " · Stock " + product.stock + "</div>" +
+            '<div class="price" style="font-size:17px">' + formatRs(product.price_paisa) + "</div>" +
+            '<button class="link-btn" type="button" data-action="archive-product" data-id="' +
+              product.id + '">Archive</button></div>'
+        ).join("")
+      : '<div class="state">No products yet. Add your first product.</div>';
+    $("#seller-orders").innerHTML = orders.data.length
+      ? orders.data.map((order) => orderCard(order, true)).join("")
+      : '<div class="state">No seller orders yet.</div>';
+  } catch (err) {
+    setState("#seller-state", "<strong>Could not load Seller Center.</strong><br>" + escapeHtml(err.message));
+  }
+}
+
+async function submitShop(event) {
+  event.preventDefault();
+  const errorEl = $("#shop-error");
+  errorEl.hidden = true;
+  try {
+    const body = {
+      name: $("#shop-name").value,
+      description: $("#shop-description").value || null,
+      phone: $("#shop-phone").value || null,
+      district: $("#shop-district").value || null,
+      municipality: $("#shop-municipality").value || null,
+      street_address: $("#shop-street").value || null,
+    };
+    state.sellerShop = await api("/api/seller/shop", {
+      method: state.sellerShop ? "PATCH" : "POST",
+      body,
+    });
+    toast("Shop saved");
+    loadSeller();
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.hidden = false;
+  }
+}
+
+async function submitProduct(event) {
+  event.preventDefault();
+  const errorEl = $("#product-error");
+  errorEl.hidden = true;
+  try {
+    await api("/api/seller/products", {
+      method: "POST",
+      body: {
+        name: $("#product-name").value,
+        category_id: Number($("#product-category").value),
+        description: $("#product-description").value || null,
+        price_paisa: Math.round(Number($("#product-price").value) * 100),
+        stock: Number($("#product-stock").value),
+        image_url: $("#product-image").value || null,
+        status: $("#product-status").value,
+      },
+    });
+    event.target.reset();
+    toast("Product added");
+    loadSeller();
+    loadProducts();
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.hidden = false;
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const chip = event.target.closest("[data-category]");
+  if (chip) {
+    state.activeCategory = chip.dataset.category ? Number(chip.dataset.category) : null;
+    await loadCategories();
+    loadProducts();
+    return;
+  }
+  if (event.target.closest("[data-close-modal]")) {
+    closeModal();
+    return;
+  }
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const action = button.dataset.action;
+  const id = Number(button.dataset.id || 0);
+  try {
+    if (action === "retry-products") loadProducts();
+    if (action === "go-home") navigate("home");
+    if (action === "details") openProduct(id);
+    if (action === "add") {
+      let product = state.products.find((p) => p.id === id);
+      if (!product) product = await api("/api/products/" + id);
+      addToCart(product);
+      closeModal();
+    }
+    if (action === "qty-inc" || action === "qty-dec" || action === "remove") {
+      const item = state.cart.find((i) => i.product_id === id);
+      if (item) {
+        if (action === "qty-inc") item.quantity = Math.min(99, item.quantity + 1);
+        if (action === "qty-dec") item.quantity -= 1;
+        if (action === "remove" || item.quantity <= 0) {
+          state.cart = state.cart.filter((i) => i.product_id !== id);
+        }
         saveCart();
-        sessionStorage.removeItem("aruvaam-after-login");
-        navigate(`#/order-success/${encodeURIComponent(orders[0]?.order_number || "")}`);
-      } catch (failure) {
-        error.textContent = failure.message;
-        error.hidden = false;
-        button.disabled = false;
-        button.innerHTML = `Place order · ${money(subtotal + delivery)} <span>↗</span>`;
+        renderCart();
       }
-    });
-  }
-
-  async function renderOrders() {
-    if (!state.token) return requireSignIn("#/orders");
-    const orders = await request("/orders");
-    const content = orders.length ? `<div class="order-list">${orders.map((order) => `<article class="order-card"><div class="order-heading"><div><span class="eyebrow">Order ${escapeHtml(order.order_number)}</span><h2>${escapeHtml(order.status)}</h2></div><strong>${money(order.total)}</strong></div><div class="order-items">${order.items.map((item) => `<div><span>${escapeHtml(item.product_title)} <small>× ${item.quantity}</small></span><strong>${money(item.total_price)}</strong></div>`).join("")}</div><div class="order-footer"><span>${new Date(order.created_at).toLocaleDateString()} · Cash on delivery</span>${order.status === "PENDING" ? `<button class="text-button" data-cancel="${escapeHtml(order.id)}">Cancel order</button>` : ""}</div></article>`).join("")}</div>` : `<div class="empty-state"><span>⌂</span><h2>Your first good find is waiting</h2><a class="button button-dark" href="#/">Browse the market</a></div>`;
-    shell(`<section class="section">${pageTitle("Your Aruvaam", "The things you've found", "Your orders from local shops, all in one place.")}<div class="orders-heading"><a class="text-link" href="#/account">Account settings ↗</a></div>${content}</section>`);
-    document.querySelectorAll("[data-cancel]").forEach((button) => button.addEventListener("click", async () => {
-      if (!window.confirm("Cancel this order?")) return;
-      try {
-        await request(`/orders/${encodeURIComponent(button.dataset.cancel)}/cancel`, { method: "POST" });
-        showToast("Your order has been cancelled.");
-        render();
-      } catch (error) { showToast(error.message); }
-    }));
-  }
-
-  function authForm(isRegister) {
-    return `<section class="section auth-section"><div class="auth-card"><span class="auth-mark">a</span><span class="eyebrow">${isRegister ? "A good thing starts here" : "Lovely to see you again"}</span><h1>${isRegister ? "Join the local side." : "Welcome back."}</h1><p>${isRegister ? "Create an account to find, save and shop local." : "Sign in to pick up where you left off."}</p><form id="auth-form">${isRegister ? '<label>Your name<input name="full_name" required minlength="2" autocomplete="name"></label>' : ""}<label>Email address<input name="email" type="email" required autocomplete="email"></label>${isRegister ? '<label>Phone number <span class="optional">(optional)</span><input name="phone" autocomplete="tel"></label>' : ""}<label>Password<input name="password" type="password" required minlength="6" autocomplete="${isRegister ? "new-password" : "current-password"}"></label><p class="form-error" id="auth-error" hidden></p><button class="button button-dark" type="submit">${isRegister ? "Create my account" : "Sign in"} <span>↗</span></button></form><p class="auth-switch">${isRegister ? "Already have an account?" : "New to Aruvaam?"} <a href="${isRegister ? "#/login" : "#/register"}">${isRegister ? "Sign in" : "Create an account"}</a></p><p class="auth-fineprint">By continuing, you're supporting local shops across Nepal.</p></div></section>`;
-  }
-
-  function renderAuth(isRegister) {
-    shell(authForm(isRegister));
-    document.querySelector("#auth-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const button = event.currentTarget.querySelector("button[type=submit]");
-      const error = document.querySelector("#auth-error");
-      button.disabled = true;
-      error.hidden = true;
-      try {
-        const data = await request(`/auth/${isRegister ? "register" : "login"}`, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) });
-        state.token = data.token;
-        state.user = data.user;
-        localStorage.setItem("aruvaam-token", state.token);
-        localStorage.setItem("aruvaam-user", JSON.stringify(state.user));
-        showToast(isRegister ? "Your local account is ready." : `Welcome back, ${data.user.full_name.split(" ")[0]}.`);
-        const next = sessionStorage.getItem("aruvaam-after-login");
-        sessionStorage.removeItem("aruvaam-after-login");
-        navigate(next || "#/account");
-      } catch (failure) {
-        error.textContent = failure.message;
-        error.hidden = false;
-        button.disabled = false;
-      }
-    });
-  }
-
-  async function renderAccount() {
-    if (!state.token) return requireSignIn("#/account");
-    try {
-      const user = await request("/auth/me");
-      state.user = user;
-      localStorage.setItem("aruvaam-user", JSON.stringify(user));
-      shell(`<section class="section account-section">${pageTitle("Your Aruvaam", `Hello, ${user.full_name.split(" ")[0]}.`, "A little space for your local finds.")}<div class="account-grid"><a class="account-tile" href="#/orders"><span>01</span><h2>Your orders</h2><p>Parcels, updates and all the good stuff.</p><b>View orders ↗</b></a><a class="account-tile" href="#/seller"><span>02</span><h2>Your shop</h2><p>Manage a shop or start selling locally.</p><b>Visit seller studio ↗</b></a></div><div class="profile-card"><span class="eyebrow">Account details</span><p><strong>${escapeHtml(user.full_name)}</strong><br>${escapeHtml(user.email)}${user.phone ? `<br>${escapeHtml(user.phone)}` : ""}</p><button class="text-button" id="sign-out">Sign out</button></div></section>`);
-      document.querySelector("#sign-out").addEventListener("click", () => {
-        state.token = "";
-        state.user = null;
-        localStorage.removeItem("aruvaam-token");
-        localStorage.removeItem("aruvaam-user");
-        showToast("You're signed out.");
-        navigate("#/");
+    }
+    if (action === "cancel-order") {
+      if (!confirm("Cancel this order? Stock will be restored.")) return;
+      await api("/api/orders/" + id + "/cancel", { method: "POST", body: {} });
+      toast("Order cancelled");
+      loadOrders();
+    }
+    if (action === "archive-product") {
+      if (!confirm("Archive this product?")) return;
+      await api("/api/seller/products/" + id, { method: "DELETE" });
+      toast("Product archived");
+      loadSeller();
+      loadProducts();
+    }
+    if (action === "seller-order-status") {
+      const select = $("#seller-status-" + id);
+      await api("/api/seller/orders/" + id + "/status", {
+        method: "PATCH",
+        body: { status: select.value },
       });
-    } catch (error) {
-      showToast(error.message);
-      if (error.message.includes("sign in")) {
-        state.token = "";
-        localStorage.removeItem("aruvaam-token");
-        navigate("#/login");
-      }
+      toast("Order status updated");
+      loadSeller();
     }
+  } catch (err) {
+    toast(err.message);
   }
+});
 
-  async function renderSeller() {
-    if (!state.token) return requireSignIn("#/seller");
-    try {
-      const shop = await request("/seller");
-      const [products, orders, categories] = await Promise.all([request("/seller/products"), request("/seller/orders"), loadCategories()]);
-      const openOrders = orders.length ? orders.map((order) => `<article class="seller-order"><div><span class="eyebrow">${escapeHtml(order.order_number)}</span><h3>${escapeHtml(order.shipping_name)} · ${money(order.total)}</h3><p>${order.items.map((item) => `${escapeHtml(item.product_title)} × ${item.quantity}`).join(" · ")}</p></div><div class="seller-order-actions"><span class="status-chip">${escapeHtml(order.status)}</span>${sellerNextStatus(order.status) ? `<button class="button button-outline button-small" data-status="${escapeHtml(order.id)}" data-next="${sellerNextStatus(order.status)}">Mark ${sellerNextStatus(order.status).toLowerCase()}</button>` : ""}</div></article>`).join("") : '<div class="empty-note">Orders from your customers will show up here.</div>';
-      const items = products.length ? `<div class="seller-products">${products.map((product) => `<article class="seller-product">${productArt(product, "seller-product-image")}<div><b>${escapeHtml(product.title)}</b><small>${money(product.price)} · ${product.stock} in stock</small></div><span class="${product.is_active ? "status-live" : "status-off"}">${product.is_active ? "Live" : "Hidden"}</span><button class="text-button" data-toggle="${escapeHtml(product.id)}" data-active="${product.is_active}">${product.is_active ? "Hide" : "Publish"}</button></article>`).join("")}</div>` : '<div class="empty-note">Add your first product and bring your shop to life.</div>';
-      shell(`<section class="section seller-section"><div class="seller-welcome"><div><span class="eyebrow">Your seller studio</span><h1>${escapeHtml(shop.shop_name)}</h1><p>${escapeHtml(shop.city || "Your local shop")} · ${shop.is_verified ? "Verified seller" : "Seller account"}</p></div><span class="seller-star">✳</span></div><div class="seller-stats"><div><span>Products</span><b>${products.length}</b></div><div><span>Orders</span><b>${orders.length}</b></div><div><span>Shop status</span><b>${shop.is_active ? "Open" : "Paused"}</b></div></div>
-        <section class="seller-panel"><div class="section-top"><div><span class="eyebrow">Add to your shelves</span><h2>Create a product</h2></div></div><form class="product-form" id="product-form"><label>Product name<input name="title" required minlength="2" maxlength="500" placeholder="What are you selling?"></label><label>Category<select name="category_id" required>${categories.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`).join("")}</select></label><label>Price (Rs.)<input type="number" name="price" min="1" max="10000000" step="0.01" required></label><label>Stock<input type="number" name="stock" min="0" max="100000" value="1" required></label><label class="form-wide">Short description<input name="short_description" maxlength="500" placeholder="What makes it special?"></label><label class="form-wide">Product image URL <span class="optional">(optional)</span><input name="image_url" type="url" placeholder="https://…"></label><button class="button button-dark" type="submit">Add product <span>↗</span></button></form></section>
-        <section class="seller-panel"><div class="section-top"><div><span class="eyebrow">Your catalogue</span><h2>On the shelves</h2></div></div>${items}</section>
-        <section class="seller-panel"><div class="section-top"><div><span class="eyebrow">From your customers</span><h2>Shop orders</h2></div></div><div class="seller-orders">${openOrders}</div></section></section>`);
-      document.querySelector("#product-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const formData = Object.fromEntries(new FormData(event.currentTarget));
-        const image = formData.image_url.trim();
-        try {
-          await request("/seller/products", { method: "POST", body: JSON.stringify({ category_id: formData.category_id, title: formData.title, price: Number(formData.price), stock: Number(formData.stock), short_description: formData.short_description || null, images: image ? [image] : [] }) });
-          showToast("Your product is now on the shelves.");
-          render();
-        } catch (error) { showToast(error.message); }
-      });
-      document.querySelectorAll("[data-toggle]").forEach((button) => button.addEventListener("click", async () => {
-        try {
-          await request(`/seller/products/${encodeURIComponent(button.dataset.toggle)}`, { method: "PUT", body: JSON.stringify({ is_active: button.dataset.active !== "true" }) });
-          render();
-        } catch (error) { showToast(error.message); }
-      }));
-      document.querySelectorAll("[data-status]").forEach((button) => button.addEventListener("click", async () => {
-        try {
-          await request(`/seller/orders/${encodeURIComponent(button.dataset.status)}/status`, { method: "PATCH", body: JSON.stringify({ status: button.dataset.next }) });
-          showToast("Order status updated.");
-          render();
-        } catch (error) { showToast(error.message); }
-      }));
-    } catch (error) {
-      if (!error.message.includes("active seller shop")) throw error;
-      renderShopSetup();
-    }
-  }
+$("#search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  state.query = $("#search-input").value.trim();
+  navigate("home");
+  loadProducts();
+});
+$("#sort-select").addEventListener("change", (event) => {
+  state.sort = event.target.value;
+  loadProducts();
+});
+$("#account-btn").addEventListener("click", () => navigate("auth"));
+$("#orders-btn").addEventListener("click", () => navigate("orders"));
+$("#seller-btn").addEventListener("click", () => navigate("seller"));
+$("#cart-btn").addEventListener("click", () => navigate("cart"));
+$("#checkout-btn").addEventListener("click", () => navigate("checkout"));
+$("#auth-form").addEventListener("submit", submitAuth);
+$("#auth-toggle").addEventListener("click", () =>
+  setAuthMode(state.authMode === "login" ? "register" : "login"));
+$("#logout-btn").addEventListener("click", () => {
+  clearSession();
+  toast("Signed out");
+  navigate("home");
+});
+$("#checkout-form").addEventListener("submit", placeOrder);
+$("#shop-form").addEventListener("submit", submitShop);
+$("#product-form").addEventListener("submit", submitProduct);
+window.addEventListener("hashchange", renderRoute);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeModal();
+});
 
-  function sellerNextStatus(status) {
-    return ({ PENDING: "CONFIRMED", CONFIRMED: "PROCESSING", PROCESSING: "SHIPPED", SHIPPED: "DELIVERED" })[status] || "";
-  }
-
-  function renderShopSetup() {
-    shell(`<section class="section auth-section"><div class="auth-card shop-setup"><span class="auth-mark">✳</span><span class="eyebrow">A shop of your own</span><h1>Let's make it local.</h1><p>Tell us a little about your shop and start meeting your next customers.</p><form id="shop-form"><label>Shop name<input name="shop_name" required minlength="2" maxlength="100" placeholder="Your lovely shop"></label><label>What do you make or sell?<textarea name="description" rows="3" placeholder="A short introduction"></textarea></label><div class="form-row"><label>City<input name="city" placeholder="Kathmandu"></label><label>District<input name="district" placeholder="Bagmati"></label></div><label>Shop address<input name="address" placeholder="Neighbourhood or street"></label><div class="form-row"><label>Latitude<input name="latitude" type="number" step="any" value="27.7172" required></label><label>Longitude<input name="longitude" type="number" step="any" value="85.3240" required></label></div><label>Contact phone<input name="phone" autocomplete="tel"></label><p class="form-hint">Shop coordinates help customers discover nearby sellers. The defaults are Kathmandu; update them to your shop's location.</p><button class="button button-dark" type="submit">Open my shop <span>↗</span></button></form></div></section>`);
-    document.querySelector("#shop-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const data = Object.fromEntries(new FormData(event.currentTarget));
-      data.latitude = Number(data.latitude);
-      data.longitude = Number(data.longitude);
-      try {
-        await request("/seller", { method: "POST", body: JSON.stringify(data) });
-        showToast("Your seller studio is ready.");
-        render();
-      } catch (error) { showToast(error.message); }
-    });
-  }
-
-  function renderSuccess(orderNumber) {
-    shell(`<section class="section success-section"><span class="success-bloom">✓</span><span class="eyebrow">It's official</span><h1>Good finds are<br>on their way.</h1><p>Your order ${orderNumber ? `<strong>${escapeHtml(orderNumber)}</strong>` : ""} is placed. Your local shop will get it ready soon.</p><div class="success-actions"><a class="button button-dark" href="#/orders">Follow your orders <span>↗</span></a><a class="text-link" href="#/">Back to the market</a></div><small>Payment: cash on delivery</small></section>`);
-  }
-
-  async function render() {
-    const raw = window.location.hash.replace(/^#\/?/, "");
-    const [route, ...parts] = raw.split("/").map((part) => decodeURIComponent(part));
-    try {
-      if (route === "product" && parts[0]) {
-        await loadCategories();
-        await renderProduct(parts.join("/"));
-      } else if (route === "category" && parts[0]) await renderHome(parts[0]);
-      else if (route === "search" && parts[0]) await renderHome(undefined, parts.join("/"));
-      else if (route === "discover") await renderHome();
-      else if (route === "cart") await renderCart();
-      else if (route === "checkout") await renderCheckout();
-      else if (route === "orders") await renderOrders();
-      else if (route === "login") renderAuth(false);
-      else if (route === "register") renderAuth(true);
-      else if (route === "account") await renderAccount();
-      else if (route === "seller") await renderSeller();
-      else if (route === "order-success") renderSuccess(parts[0]);
-      else await renderHome();
-    } catch (error) {
-      console.error("Page render failed", error);
-      shell(`<section class="section error-page">${pageTitle("A small hiccup", "That didn't quite work", error.message)}<button class="button button-dark" id="retry">Try again</button></section>`);
-      document.querySelector("#retry").addEventListener("click", render);
-    }
-  }
-
-  window.addEventListener("hashchange", render);
-  render();
-})();
+updateAccountUI();
+updateCartCount();
+setAuthMode("login");
+loadCategories().then(loadProducts);
+renderRoute();
