@@ -90,6 +90,7 @@ def main():
         "payout_bank_name": "E2E Bank"})
     earnings = call("GET", "/api/seller/earnings", seller)
     available = (earnings.get("balance") or {}).get("available_paisa", 0)
+    assert available >= 0, f"refund on a held sale left a negative balance: {available}"
     if available >= 10000:
         payout = call("POST", "/api/seller/payout-requests", seller,
                       {"amount_paisa": min(available, 50000)})

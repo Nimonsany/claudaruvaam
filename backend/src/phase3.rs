@@ -2348,8 +2348,8 @@ async fn ensure_sale_credit_conn(
     if !inserted && delivered {
         sqlx::query(
             "UPDATE seller_ledger_entries SET available_at = COALESCE(available_at, $1)
-             WHERE shop_id = $2 AND entry_type = 'sale_credit'
-               AND reference_type = 'order' AND reference_id = $3
+             WHERE shop_id = $2 AND order_id = $3
+               AND entry_type IN ('sale_credit', 'refund_debit')
                AND status = 'pending_reserve'",
         )
         .bind(available_at)
@@ -2381,16 +2381,31 @@ async fn apply_refund_ledger_conn(
         return Ok(());
     }
     let debit = (seller_net * refund_amount_paisa + total / 2) / total;
+    // While the sale is still on hold, the refund comes out of the held money
+    // and is released together with it.
+    let held = sqlx::query_as::<_, (Option<DateTime<Utc>>,)>(
+        "SELECT available_at FROM seller_ledger_entries
+         WHERE shop_id = $1 AND order_id = $2 AND entry_type = 'sale_credit'
+           AND status = 'pending_reserve' FOR UPDATE",
+    )
+    .bind(shop_id)
+    .bind(order_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (status, available_at) = match held {
+        Some((release_at,)) => ("pending_reserve", release_at),
+        None => ("available", Some(Utc::now())),
+    };
     insert_ledger_conn(
         conn,
         shop_id,
         Some(order_id),
         "refund_debit",
         -debit,
-        "available",
+        status,
         "refund",
         refund_id,
-        Some(Utc::now()),
+        available_at,
         Some("Refund debit against seller balance"),
     )
     .await?;
