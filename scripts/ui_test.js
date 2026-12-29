@@ -73,7 +73,7 @@ const { chromium } = require("playwright");
   // In Nepali, report any English left on the screens shoppers and sellers use.
   await page.click("#lang-btn");
   const leftover = new Set();
-  for (const route of ["", "cart", "checkout", "orders", "seller", "seller-extra", "account", "notifications", "returns", "wishlist", "product/1", "auth"]) {
+  for (const route of ["", "cart", "checkout", "orders", "seller", "seller-extra", "account", "notifications", "returns", "wishlist", "product/1", "shop/1", "auth"]) {
     await page.goto("http://localhost:3000/#/" + route);
     await page.waitForTimeout(900);
     const found = await page.evaluate(() => {
@@ -96,6 +96,17 @@ const { chromium } = require("playwright");
   await page.fill("#reset-password", "password12345");
   await page.click("#reset-form button[type=submit]");
   await page.getByText("रिसेट लिङ्क गलत वा म्याद सकिएको छ").waitFor();
+
+  // A shared shop link opens the shop directly in a new tab.
+  const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  visitor.on("pageerror", (e) => errors.push(e.message));
+  await visitor.goto("http://localhost:3000/#/shop/1");
+  await visitor.locator("#view-shop h1", { hasText: "Aruvaam Demo Store" }).waitFor();
+  await visitor.locator("#view-shop .product-card").first().waitFor();
+  await visitor.goto("http://localhost:3000/#/product/1");
+  await visitor.reload();
+  await visitor.locator("#product-detail h1").waitFor();
+  await visitor.screenshot({ path: "shop.png" });
 
   // A signed-in user can sign out using only the menu.
   await page.locator("#product-modal [data-close-modal]").last().click();

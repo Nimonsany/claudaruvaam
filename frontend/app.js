@@ -232,7 +232,7 @@ function productCard(product) {
   return '<article class="product-card">' + mediaHtml(product, "product-media") +
     '<div class="product-body">' +
       '<span class="muted small">' +
-        (product.shop_name ? "<span data-no-translate>" + escapeHtml(product.shop_name) + "</span>" : "<span>Aruvaam seller</span>") +
+        (product.shop_name ? '<a href="#/shop/' + Number(product.shop_id) + '" data-no-translate>' + escapeHtml(product.shop_name) + "</a>" : "<span>Aruvaam seller</span>") +
         " · <span>" + escapeHtml(product.category_name || "") + "</span></span>" +
       "<h3 data-no-translate>" + escapeHtml(product.name) + "</h3>" +
       '<div class="price">' + formatRs(product.price_paisa) + "</div>" +
@@ -575,6 +575,7 @@ async function loadSeller() {
   setState("#seller-state", "Loading Seller Center...");
   $("#shop-form").hidden = true;
   $("#seller-dashboard").hidden = true;
+  $("#shop-page-tools").hidden = true;
   try {
     if (!state.categories.length) await loadCategories();
     try {
@@ -588,6 +589,11 @@ async function loadSeller() {
     $("#shop-form").hidden = false;
     if (!state.sellerShop) return;
     $("#seller-dashboard").hidden = false;
+    $("#shop-page-tools").hidden = false;
+    const approved = state.sellerShop.status === "active";
+    $("#my-shop-link").href = "#/shop/" + state.sellerShop.id;
+    $("#my-shop-link").hidden = !approved;
+    $("#shop-pending").hidden = approved;
     const [products, orders] = await Promise.all([
       api("/api/seller/products"),
       api("/api/seller/orders"),

@@ -437,13 +437,23 @@ async fn list_shops(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(json!({"data": rows})))
 }
 
+/// What anyone may see on a seller's shop page. The owner's account is left out.
 async fn get_shop(State(state): State<AppState>, Path(id): Path<i64>)
-    -> ApiResult<Json<ShopRow>> {
-    let row = sqlx::query_as::<_, ShopRow>(
-        "SELECT * FROM shops WHERE id = $1 AND status = 'active'")
+    -> ApiResult<Json<Value>> {
+    let shop = sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object(
+            'id', s.id, 'name', s.name, 'slug', s.slug, 'description', s.description,
+            'phone', s.phone, 'district', s.district, 'municipality', s.municipality,
+            'street_address', s.street_address, 'logo_url', s.logo_url, 'banner_url', s.banner_url,
+            'return_policy', s.return_policy, 'shipping_policy', s.shipping_policy,
+            'rating_avg', s.rating_avg::float8, 'rating_count', s.rating_count,
+            'vacation_mode', s.vacation_mode, 'vacation_message', s.vacation_message,
+            'product_count', (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id
+                              AND p.status = 'active' AND p.moderation_status = 'approved'))
+         FROM shops s WHERE s.id = $1 AND s.status = 'active'")
         .bind(id).fetch_optional(&state.pool).await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(row))
+    Ok(Json(shop))
 }
 
 async fn get_seller_shop(State(state): State<AppState>, headers: HeaderMap)

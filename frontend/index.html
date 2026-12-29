@@ -164,6 +164,13 @@
       <h1>Seller center</h1>
       <div id="seller-state" class="state" hidden></div>
 
+      <div id="shop-page-tools" class="card form" hidden>
+        <p><a id="my-shop-link" class="link-btn" href="#/">View my shop page</a></p>
+        <p id="shop-pending" class="muted" hidden>Customers can see your shop page after it is approved.</p>
+        <label>Shop logo <input type="file" accept="image/*" data-shop-image="logo_url"></label>
+        <label>Cover photo <input type="file" accept="image/*" data-shop-image="banner_url"></label>
+      </div>
+
       <form id="shop-form" class="card form" hidden>
         <h2 id="shop-form-title">Create your shop</h2>
         <label>Shop name <input id="shop-name" required></label>
@@ -243,6 +250,7 @@
       <h2>Disputes</h2><div id="disputes-list" class="stack"></div></section>
     <section id="view-payment-result" class="view narrow" hidden><h1>Payment result</h1><div id="payment-result" class="card"></div>
       <p><a class="link-btn" href="#/orders">Go to your orders</a></p></section>
+    <section id="view-shop" class="view" hidden></section>
     <section id="view-seller-extra" class="view" hidden><h1>Seller earnings and operations</h1>
       <div id="seller-extra-state" class="state" hidden></div><div id="seller-extra"></div></section>
     <section id="view-admin" class="view" hidden><h1>Admin</h1>
@@ -272,6 +280,7 @@
   </script>
   <script src="app.js"></script>
   <script src="phase3.js"></script>
+  <script src="shop.js"></script>
   <script src="ne.js"></script>
   <script src="extras.js"></script>
   <script src="features.js"></script>

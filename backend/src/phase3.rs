@@ -4256,6 +4256,11 @@ async fn update_seller_onboarding(
 ) -> ApiResult<Json<Value>> {
     let user = authenticate(&state, &headers).await?;
     let shop = seller_shop(&state, &user).await?;
+    // Admins are told about documents and payout details, not about a new logo or policy text.
+    let needs_review = [&input.legal_name, &input.pan_vat_number, &input.citizenship_front_url,
+        &input.citizenship_back_url, &input.business_registration_url, &input.payout_account_number]
+        .iter()
+        .any(|field| field.is_some());
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO seller_profiles
@@ -4317,14 +4322,16 @@ async fn update_seller_onboarding(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    notify_admins_best_effort(
-        &state,
-        "seller_onboarding",
-        "Seller documents updated",
-        &format!("{} updated onboarding details.", shop.name),
-        Some("/#/admin"),
-    )
-    .await;
+    if needs_review {
+        notify_admins_best_effort(
+            &state,
+            "seller_onboarding",
+            "Seller documents updated",
+            &format!("{} updated onboarding details.", shop.name),
+            Some("/#/admin"),
+        )
+        .await;
+    }
     seller_onboarding(State(state), headers).await
 }
 

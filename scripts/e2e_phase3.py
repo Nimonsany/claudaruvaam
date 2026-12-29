@@ -71,6 +71,10 @@ def main():
         "name": f"E2E Product {stamp}", "category_id": cats[0]["id"],
         "price_paisa": 100000, "stock": 5, "status": "active"})
     call("POST", f"/api/admin/products/{product['id']}/decision", admin, {"action": "approve"})
+    page = call("GET", f"/api/shops/{shop['id']}")
+    assert page["name"] == shop["name"] and page["product_count"] == 1 and "owner_id" not in page, page
+    call("PATCH", "/api/seller/onboarding", seller, {"return_policy": "Seven days"})
+    assert call("GET", f"/api/shops/{shop['id']}")["return_policy"] == "Seven days"
     print("seller, shop approval, product moderation: ok")
 
     delivery = {"full_name": "E2E Customer", "phone": "9800000001", "district": "Chitwan",

@@ -35,7 +35,7 @@
       const data = await api("/api/shops/near?lat=" + here.latitude + "&lng=" + here.longitude + "&radius_km=" + radius);
       dialog('<h2 id="modal-title">Shops near me</h2><label>Within <select id="near-radius">' +
         [1, 5, 10, 25, 50].map((r) => "<option" + (r === radius ? " selected" : "") + ">" + r + "</option>").join("") +
-        "</select> km</label>" + (data.data.map((s) => '<div class="card"><strong>' + escapeHtml(s.name) + "</strong><p>" +
+        "</select> km</label>" + (data.data.map((s) => '<div class="card"><a href="#/shop/' + Number(s.id) + '"><strong data-no-translate>' + escapeHtml(s.name) + "</strong></a><p>" +
           Number(s.distance_km).toFixed(1) + " km · " + s.product_count + " products</p></div>").join("") ||
           "<p>No shops found in this distance.</p>"));
       document.querySelector("#near-radius").addEventListener("change", (e) => show(Number(e.target.value)).catch((x) => toast(x.message)));

@@ -58,7 +58,7 @@
         block("Flash sale", home.flash_products) + block("Best sellers", home.best_sellers) +
         block("Top rated", home.top_rated) + block("New arrivals", home.new_arrivals) +
         ((home.shops || []).length ? "<h2>Popular shops</h2><div class=\"grid\">" + home.shops.map((s) =>
-          '<article class="card"><strong data-no-translate>' + esc(s.name) + '</strong><p class="muted">' + esc(s.municipality || s.district || "") +
+          '<article class="card"><a href="#/shop/' + Number(s.id) + '"><strong data-no-translate>' + esc(s.name) + '</strong></a><p class="muted">' + esc(s.municipality || s.district || "") +
           " · ★ " + Number(s.rating_avg || 0).toFixed(1) + " · " + s.product_count + " products</p></article>").join("") + "</div>" : "");
     } catch (_) { /* catalog below still works */ }
   }
@@ -76,7 +76,7 @@
       const variants = product.variants || [];
       host.innerHTML = '<button class="link-btn" type="button" onclick="location.hash=\'#/\'">← Back to products</button>' +
         '<div class="two-col"><div>' + (images.length ? images.map((u) => '<img class="detail-img" src="' + esc(imageSrc(u)) + '" alt="">').join("") : mediaHtml(product, "modal-media")) + "</div>" +
-        "<div><p class=\"muted\"><span data-no-translate>" + esc(product.shop_name || "") + "</span> · <span>" + esc(product.category_name || "") + "</span></p><h1 data-no-translate>" + esc(product.name) + "</h1>" +
+        "<div><p class=\"muted\"><a href='#/shop/" + Number(product.shop_id) + "' data-no-translate>" + esc(product.shop_name || "") + "</a> · <span>" + esc(product.category_name || "") + "</span></p><h1 data-no-translate>" + esc(product.name) + "</h1>" +
         '<div class="price">' + money(product.effective_price_paisa ?? product.price_paisa) + "</div>" +
         (product.rating_count ? "<p>★ " + Number(product.rating_avg || 0).toFixed(1) + " from " + product.rating_count + " reviews</p>" : "") +
         (product.description ? "<p data-no-translate>" + esc(product.description) + "</p>" : "<p>No description provided.</p>") +

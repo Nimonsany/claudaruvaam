@@ -163,6 +163,15 @@
     Earnings, payouts, returns, disputes, coupons and onboarding = आम्दानी, भुक्तानी, फिर्ता, विवाद, कुपन र दर्ता
     Seller earnings and operations = विक्रेताको आम्दानी र काम
     Add product = सामान थप्नुहोस्
+    View my shop page = मेरो पसल पृष्ठ हेर्नुहोस्
+    Customers can see your shop page after it is approved. = पसल स्वीकृत भएपछि ग्राहकले पसल पृष्ठ देख्नेछन्।
+    Shop logo = पसलको लोगो
+    Cover photo = कभर फोटो
+    Shop updated = पसल अद्यावधिक भयो
+    Share shop = पसल सेयर गर्नुहोस्
+    Link copied = लिङ्क कपी भयो
+    Call = फोन गर्नुहोस्
+    This shop is taking a break and is not accepting orders. = यो पसल केही समय बन्द छ, अर्डर लिँदैन।
     Edit = सम्पादन
     Edit product = सामान सम्पादन
     Save changes = परिवर्तन सेभ गर्नुहोस्
