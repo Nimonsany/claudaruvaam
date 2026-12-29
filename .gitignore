@@ -2,3 +2,6 @@ backend/.env
 backend/target/
 .DS_Store
 *.log
+mobile/node_modules/
+mobile/android/
+mobile/package-lock.json

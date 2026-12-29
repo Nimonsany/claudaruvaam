@@ -896,7 +896,7 @@ fn config_from_env() -> Result<Config, Box<dyn std::error::Error>> {
         port: std::env::var("PORT").ok()
             .and_then(|v| v.parse().ok()).unwrap_or(8080),
         cors_origins: std::env::var("CORS_ORIGINS")
-            .unwrap_or_else(|_| "http://localhost:3000".to_string())
+            .unwrap_or_else(|_| "http://localhost:3000,http://localhost".to_string())
             .split(',').map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty()).collect(),
         delivery_fee_paisa: std::env::var("DELIVERY_FEE_PAISA").ok()

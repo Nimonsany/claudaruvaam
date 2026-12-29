@@ -1,0 +1,8 @@
+{
+  "appId": "com.aruvaam.app",
+  "appName": "EcomAruvaam",
+  "webDir": "../frontend",
+  "server": {
+    "androidScheme": "http"
+  }
+}

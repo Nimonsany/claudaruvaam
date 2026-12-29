@@ -121,6 +121,18 @@ def main():
     call("PATCH", f"/api/admin/banners/{banner['id']}", admin, {"title": "E2E banner 2"})
     assert call("GET", "/api/home")["flash_sale"]["title"] == "E2E sale 2"
     print("admin products, flash sales, banners: ok")
+    call("PUT", "/api/seller/location", seller, {"latitude": 27.68, "longitude": 84.43})
+    near = call("GET", "/api/shops/near?lat=27.69&lng=84.43&radius_km=5")["data"]
+    assert any(s["id"] == shop["id"] for s in near), "shop missing from nearby list"
+    far = call("GET", "/api/shops/near?lat=28.2&lng=83.98&radius_km=5")["data"]
+    assert not any(s["id"] == shop["id"] for s in far), "far shop listed as nearby"
+    print("shops near me: ok")
+    email = f"e2e-customer-{stamp}@example.com"
+    call("POST", "/api/auth/password", customer, {"current_password": "wrong-pass", "new_password": "newpassword123"}, expect=(400,))
+    call("POST", "/api/auth/password", customer, {"current_password": "password123", "new_password": "newpassword123"})
+    call("POST", "/api/auth/login", body={"email": email, "password": "newpassword123"})
+    call("POST", "/api/auth/login", body={"email": email, "password": "password123"}, expect=(401,))
+    print("password change: ok")
     print("E2E PASS")
 
 if __name__ == "__main__":

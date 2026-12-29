@@ -8,7 +8,8 @@
     "Price: low to high": "मूल्य: कमदेखि बढी", "Price: high to low": "मूल्य: बढीदेखि कम",
     "Best sellers": "धेरै बिक्ने", "Top rated": "उत्कृष्ट", "New arrivals": "भर्खरै आएका",
     "Popular shops": "लोकप्रिय पसल", "Flash sale": "फ्ल्यास सेल", "Shop Near You": "नजिकैको पसल",
-    "Your wishlist": "तपाईंको इच्छा सूची", "Returns and disputes": "फिर्ता र विवाद",
+    "Your wishlist": "तपाईंको इच्छा सूची", "Shops near me": "मेरो नजिकका पसल", "Today's offers": "आजका अफर",
+    "Recently viewed": "हालै हेरिएका", "Change password": "पासवर्ड बदल्नुहोस्", "Set my shop location": "पसलको स्थान राख्नुहोस्", "Returns and disputes": "फिर्ता र विवाद",
   };
   const originals = new WeakMap();
   let lang = localStorage.getItem("aruvaam_lang") || "en";

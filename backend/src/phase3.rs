@@ -6639,10 +6639,104 @@ async fn refresh_product_rating(pool: &PgPool, product_id: i64) -> ApiResult<()>
     recompute_ratings_conn(&mut conn, product_id, shop_id).await
 }
 
+#[derive(Deserialize)]
+struct NearQuery {
+    lat: f64,
+    lng: f64,
+    radius_km: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct LocationInput {
+    latitude: f64,
+    longitude: f64,
+}
+
+#[derive(Deserialize)]
+struct PasswordInput {
+    current_password: String,
+    new_password: String,
+}
+
+fn check_location(lat: f64, lng: f64) -> ApiResult<()> {
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lng) {
+        return Err(bad("Invalid location"));
+    }
+    Ok(())
+}
+
+async fn shops_near(State(state): State<AppState>, Query(query): Query<NearQuery>) -> ApiResult<Json<Value>> {
+    check_location(query.lat, query.lng)?;
+    let data = sqlx::query_scalar::<_, Value>(
+        "SELECT COALESCE(jsonb_agg(item ORDER BY distance_km), '[]'::jsonb)
+         FROM (
+            SELECT jsonb_build_object(
+                'id', s.id, 'name', s.name, 'district', s.district, 'municipality', s.municipality,
+                'distance_km', d.distance_km,
+                'product_count', (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id
+                                  AND p.status = 'active' AND p.moderation_status = 'approved')
+            ) AS item, d.distance_km
+            FROM shops s
+            CROSS JOIN LATERAL (SELECT 6371 * acos(LEAST(1.0,
+                cos(radians($1::float8)) * cos(radians(s.latitude)) * cos(radians(s.longitude) - radians($2::float8))
+                + sin(radians($1::float8)) * sin(radians(s.latitude)))) AS distance_km) d
+            WHERE s.status = 'active' AND s.vacation_mode = false
+              AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL AND d.distance_km <= $3
+            ORDER BY d.distance_km LIMIT 50
+         ) x",
+    )
+    .bind(query.lat)
+    .bind(query.lng)
+    .bind(query.radius_km.unwrap_or(10.0).clamp(1.0, 50.0))
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(json!({ "data": data })))
+}
+
+async fn set_shop_location(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<LocationInput>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers).await?;
+    let shop = seller_shop(&state, &user).await?;
+    check_location(input.latitude, input.longitude)?;
+    sqlx::query("UPDATE shops SET latitude = $1, longitude = $2 WHERE id = $3")
+        .bind(input.latitude)
+        .bind(input.longitude)
+        .bind(shop.id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn change_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PasswordInput>,
+) -> ApiResult<Json<Value>> {
+    let user = authenticate(&state, &headers).await?;
+    if !verify_password(&input.current_password, &user.password_hash) {
+        return Err(bad("Current password is not correct"));
+    }
+    if input.new_password.len() < 8 || input.new_password.len() > 128 {
+        return Err(bad("Password must be 8 to 128 characters"));
+    }
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+        .bind(hash_password(&input.new_password)?)
+        .bind(user.id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         // Catalog and discovery
         .route("/api/home", get(home))
+        .route("/api/shops/near", get(shops_near))
+        .route("/api/seller/location", put(set_shop_location))
+        .route("/api/auth/password", post(change_password))
         .route("/api/products", get(list_products_v2))
         .route("/api/products/{id}", get(product_detail))
         .route("/api/products/{id}/reviews", get(list_reviews).post(create_review))

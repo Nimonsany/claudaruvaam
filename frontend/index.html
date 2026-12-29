@@ -6,6 +6,9 @@
   <title>EcomAruvaam - Nepal Marketplace</title>
   <meta name="description" content="Shop from Nepali sellers on Aruvaam. Cash on Delivery, eSewa and Khalti available.">
   <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <meta name="theme-color" content="#103e42">
 </head>
 <body>
   <header class="topbar">
@@ -260,10 +263,12 @@
   </footer>
 
   <script>
-    window.ARUVAAM_API_URL = window.ARUVAAM_API_URL || "http://localhost:8080";
+    window.ARUVAAM_API_URL = window.ARUVAAM_API_URL ||
+      (window.Capacitor && localStorage.getItem("aruvaam_api")) || "http://localhost:8080";
   </script>
   <script src="app.js"></script>
   <script src="phase3.js"></script>
   <script src="extras.js"></script>
+  <script src="features.js"></script>
 </body>
 </html>
