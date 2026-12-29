@@ -76,7 +76,7 @@
       const variants = product.variants || [];
       host.innerHTML = '<button class="link-btn" type="button" onclick="location.hash=\'#/\'">← Back to products</button>' +
         '<div class="two-col"><div>' + (images.length ? images.map((u) => '<img class="detail-img" src="' + esc(imageSrc(u)) + '" alt="">').join("") : mediaHtml(product, "modal-media")) + "</div>" +
-        "<div><p class=\"muted\">" + esc(product.shop_name || "") + " · " + esc(product.category_name || "") + "</p><h1 data-no-translate>" + esc(product.name) + "</h1>" +
+        "<div><p class=\"muted\"><span data-no-translate>" + esc(product.shop_name || "") + "</span> · <span>" + esc(product.category_name || "") + "</span></p><h1 data-no-translate>" + esc(product.name) + "</h1>" +
         '<div class="price">' + money(product.effective_price_paisa ?? product.price_paisa) + "</div>" +
         (product.rating_count ? "<p>★ " + Number(product.rating_avg || 0).toFixed(1) + " from " + product.rating_count + " reviews</p>" : "") +
         (product.description ? "<p data-no-translate>" + esc(product.description) + "</p>" : "<p>No description provided.</p>") +

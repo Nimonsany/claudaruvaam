@@ -369,7 +369,7 @@ async function renderCart() {
   $("#cart-items").innerHTML = state.cart.map((item) =>
     '<div class="cart-line"><div>' +
       "<strong data-no-translate>" + escapeHtml(item.name) + "</strong>" +
-      '<div class="muted small">' + escapeHtml(item.shop_name || "") + "</div>" +
+      '<div class="muted small" data-no-translate>' + escapeHtml(item.shop_name || "") + "</div>" +
       '<div class="price" style="font-size:17px">' + formatRs(item.price_paisa) + "</div>" +
       (item.stock !== undefined && item.stock < item.quantity
         ? '<div class="stock-low">Only ' + item.stock + " in stock</div>" : "") +
@@ -389,7 +389,7 @@ async function renderCart() {
 
 function renderCheckoutSummary() {
   const lines = state.cart.map((item) =>
-    '<div class="row"><span>' + escapeHtml(item.name) + " x " + item.quantity +
+    '<div class="row"><span data-no-translate>' + escapeHtml(item.name) + " x " + item.quantity +
     "</span><strong>" + formatRs(item.price_paisa * item.quantity) + "</strong></div>"
   ).join("");
   $("#checkout-summary").innerHTML = lines +
